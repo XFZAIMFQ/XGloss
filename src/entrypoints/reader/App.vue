@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { browser } from 'wxt/browser'
 import { PdfSession, type PdfOutlineEntry } from '../../features/pdf/pdf-session'
 import { normalizeWord } from '../../domain/vocabulary'
 import { selectionAnchor } from '../../features/reading/selection-anchor'
-import { selectionContext } from '../../features/reading/selection-context'
+import { pdfSelectionContext } from '../../features/reading/selection-context'
 import { useSpotlight } from '../../features/reading/use-spotlight'
 import {
     errorMessage,
@@ -19,15 +19,21 @@ import { onReadingChanged, onVocabularyChanged, request } from '../../platform/m
 import ReadingPanel from '../../components/ReadingPanel.vue'
 import FloatingWordCard from '../../components/FloatingWordCard.vue'
 import SelectionTriggerIcon from '../../components/SelectionTriggerIcon.vue'
-import BrandLogo from '../../components/BrandLogo.vue'
+import { Bookmark, FolderOpen, LayoutGrid, ListTree, X } from '@lucide/vue'
+import ReaderToolbar from './ReaderToolbar.vue'
+import PdfOutline from './PdfOutline.vue'
+import PdfThumbnails from './PdfThumbnails.vue'
 
 const container = ref<HTMLDivElement>()
 const pages = ref<HTMLDivElement>()
 const page = ref(1)
-const pageInput = ref<number | string>(1)
+const fileInput = ref<HTMLInputElement>()
+const light = ref(false)
+const zoom = ref(1)
+const rotation = ref(0)
 const pageCount = ref(0)
 const scale = ref('page-fit')
-const spread = ref(false)
+const spread = ref(window.innerWidth >= 1200)
 const continuous = ref(true)
 const title = ref(t('common.pdf'))
 const documentId = ref('')
@@ -37,7 +43,14 @@ const status = ref(t('pdf.initialStatus'))
 const error = ref('')
 const loading = ref(false)
 const ready = ref(false)
-const sidebar = ref<'' | 'outline' | 'bookmarks'>('')
+const narrowScreen = window.matchMedia('(max-width: 799px)')
+const sidebarOpen = ref(!narrowScreen.matches)
+const sidebar = ref<'outline' | 'bookmarks' | 'preview'>('outline')
+const tabs = [
+    { id: 'outline', icon: ListTree, title: t('pdf.outline') },
+    { id: 'preview', icon: LayoutGrid, title: t('pdf.preview') },
+    { id: 'bookmarks', icon: Bookmark, title: t('pdf.bookmarks') },
+] as const
 const outline = ref<PdfOutlineEntry[]>()
 const outlineLoading = ref(false)
 const outlineError = ref('')
@@ -58,7 +71,7 @@ const selectedSource = ref<WordSource>({ title: '', url: '', context: '' })
 const words = shallowRef<Word[]>()
 const selectedRating = computed(() => words.value?.find((word) => word.key === normalizeWord(selected.value)))
 const counts = shallowRef(new Map<string, number>())
-const panelVisible = ref(true)
+const panelVisible = ref(false)
 let session: PdfSession | undefined
 let unsubscribe: (() => void) | undefined
 let unsubscribeReading: (() => void) | undefined
@@ -101,7 +114,6 @@ function flushProgress() {
 
 function pageChanged(next: number) {
     page.value = next
-    pageInput.value = next
     if (!ready.value || !documentId.value) return
     pendingProgress = { id: documentId.value, page: next, updatedAt: Date.now() }
     clearTimeout(progressTimer)
@@ -119,6 +131,8 @@ async function open(data: Uint8Array, name: string, source: string) {
     closeWordCard()
     counts.value = new Map()
     pageCount.value = 0
+    rotation.value = 0
+    panelVisible.value = false
     outline.value = undefined
     outlineLoading.value = false
     outlineError.value = ''
@@ -150,7 +164,6 @@ async function open(data: Uint8Array, name: string, source: string) {
         ready.value = true
         pageChanged(page.value)
         reader.highlight(words.value ?? [], highlighting.value)
-        if (sidebar.value === 'outline') void loadOutline()
         void reader
             .analyze((nextCounts, analyzed, limited) => {
                 if (current !== opening) return
@@ -246,15 +259,15 @@ async function jumpTo(entry: PdfOutlineEntry) {
     if (!entry.destination) return
     try {
         await session?.goToDestination(entry.destination)
+        closeNarrowSidebar()
     } catch (reason) {
         outlineError.value = errorMessage(reason)
     }
 }
 
-function toggleSidebar(view: 'outline' | 'bookmarks') {
-    sidebar.value = sidebar.value === view ? '' : view
-    if (sidebar.value === 'outline') void loadOutline()
-}
+watch([ready, sidebarOpen, sidebar], ([active, visible, tab]) => {
+    if (active && visible && tab === 'outline') void loadOutline()
+})
 
 async function toggleBookmark() {
     if (!ready.value || bookmarkSaving.value) return
@@ -330,11 +343,11 @@ function selection() {
     const element = node instanceof Element ? node : node.parentElement
     const layer = element?.closest('.textLayer')
     const sourcePage = layer?.closest<HTMLElement>('[data-page-number]')
-    if (!sourcePage || !pages.value?.contains(sourcePage)) return
+    if (!layer || !sourcePage || !pages.value?.contains(sourcePage)) return
     const number = Number(sourcePage.dataset.pageNumber)
     if (!Number.isInteger(number) || number < 1 || number > pageCount.value) return
     const pos = selectionAnchor(selection)
-    const context = selectionContext(range, text, layer, ' ')
+    const context = pdfSelectionContext(range, text, layer)
     if (selectionTrigger.value === 'icon') {
         closeWordCard()
         pendingSelection.value = { text, anchor: pos, page: number, fallback: context }
@@ -343,20 +356,29 @@ function selection() {
     void select(text, pos, number, context)
 }
 
-function turn(next: number | string) {
+function turn(target: number) {
     if (!ready.value) return
-    const number = Number(next)
-    if (!Number.isInteger(number) || number < 1) {
-        pageInput.value = page.value
-        return
-    }
-    const target = Math.min(pageCount.value, number)
     session?.goTo(target)
     pageChanged(target)
+    closeNarrowSidebar()
 }
 
-function changeLayout() {
-    session?.setLayout({ spread: spread.value, continuous: continuous.value })
+watch([spread, continuous], () => {
+    if (ready.value) session?.setLayout({ spread: spread.value, continuous: continuous.value })
+})
+
+function changeScale(value: string) {
+    scale.value = value
+    session?.setScale(value)
+}
+
+function closeNarrowSidebar() {
+    if (narrowScreen.matches) sidebarOpen.value = false
+}
+
+function rotate() {
+    rotation.value = (rotation.value + 90) % 360
+    session?.rotate()
 }
 
 function closeWordCard() {
@@ -372,7 +394,9 @@ function onPanelDragStart() {
 
 onMounted(() => {
     if (container.value && pages.value) {
-        session = new PdfSession(container.value, pages.value, pageChanged)
+        session = new PdfSession(container.value, pages.value, pageChanged, (value) => {
+            zoom.value = value
+        })
         session.highlight(words.value ?? [], highlighting.value)
     }
     void refresh()
@@ -382,6 +406,7 @@ onMounted(() => {
         if (change === 'selectionTrigger') void loadSelectionTrigger()
     })
     window.addEventListener('pagehide', flushProgress)
+    narrowScreen.addEventListener('change', closeNarrowSidebar)
     const parsed = URL.canParse(url.value) ? new URL(url.value) : null
     if (parsed && ['http:', 'https:'].includes(parsed.protocol)) {
         void browser.permissions
@@ -398,6 +423,7 @@ onBeforeUnmount(() => {
     refreshing++
     flushProgress()
     window.removeEventListener('pagehide', flushProgress)
+    narrowScreen.removeEventListener('change', closeNarrowSidebar)
     networkController?.abort()
     unsubscribe?.()
     unsubscribeReading?.()
@@ -407,144 +433,126 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <main class="pdf-reader">
-        <header class="reader-toolbar">
-            <a class="brand" href="library.html">
-                <BrandLogo :size="24" />
-                <span>XGloss</span>
-            </a>
-            <label class="file-button">
-                {{ t('pdf.openFile') }}
-                <input type="file" accept="application/pdf,.pdf" :disabled="loading" @change="fileChanged" />
-            </label>
-            <input
-                v-model="url"
-                :placeholder="t('pdf.urlPlaceholder')"
-                class="url-input"
-                @keydown.enter="openUrl()"
-            />
-            <button :disabled="loading" @click="openUrl()">
-                {{ loading ? t('pdf.opening') : t('pdf.openLink') }}
-            </button>
-            <a href="options.html">{{ t('common.settings') }}</a>
-        </header>
-        <div v-if="pageCount" class="page-toolbar">
-            <span class="document-title" :title="title">{{ title }}</span>
-            <button :disabled="!ready || page === 1" @click="session?.step(-1)">
-                {{ t('common.previousPage') }}
-            </button>
-            <input
-                v-model.number="pageInput"
-                :aria-label="t('pdf.page')"
-                type="number"
-                min="1"
-                :max="pageCount"
-                @change="turn(pageInput)"
-                @keydown.enter="turn(pageInput)"
-            />
-            <span>/ {{ pageCount }}</span>
-            <button :disabled="!ready || page === pageCount" @click="session?.step(1)">
-                {{ t('common.nextPage') }}
-            </button>
-            <select
-                v-model="scale"
-                :aria-label="t('pdf.zoom')"
-                :disabled="!ready"
-                @change="session?.setScale(scale)"
-            >
-                <option value="page-fit">{{ t('pdf.fitPage') }}</option>
-                <option value="page-width">{{ t('pdf.fitWidth') }}</option>
-                <option value="0.75">75%</option>
-                <option value="1">100%</option>
-                <option value="1.25">125%</option>
-                <option value="1.5">150%</option>
-                <option value="2">200%</option>
-            </select>
-            <select v-model="spread" :aria-label="t('pdf.layout')" :disabled="!ready" @change="changeLayout">
-                <option :value="false">{{ t('pdf.singlePage') }}</option>
-                <option :value="true">{{ t('pdf.twoPages') }}</option>
-            </select>
-            <select
-                v-model="continuous"
-                :aria-label="t('pdf.scroll')"
-                :disabled="!ready"
-                @change="changeLayout"
-            >
-                <option :value="true">{{ t('pdf.continuous') }}</option>
-                <option :value="false">{{ t('pdf.paginated') }}</option>
-            </select>
-            <button :disabled="!ready" @click="session?.rotate()">{{ t('pdf.rotate') }}</button>
-            <button
-                :disabled="!ready"
-                :aria-pressed="sidebar === 'outline'"
-                @click="toggleSidebar('outline')"
-            >
-                {{ t('pdf.outline') }}
-            </button>
-            <button
-                :disabled="!ready"
-                :aria-pressed="sidebar === 'bookmarks'"
-                @click="toggleSidebar('bookmarks')"
-            >
-                {{ t('pdf.bookmarks') }}
-            </button>
-            <button :disabled="!ready || bookmarkSaving" @click="toggleBookmark">
-                {{ bookmarked ? t('pdf.removeBookmark') : t('pdf.addBookmark') }}
-            </button>
-            <button :aria-pressed="panelVisible" @click="panelVisible = !panelVisible">
-                {{ t('pdf.vocabularyPanel') }}
-            </button>
+    <main class="pdf-reader" :class="{ 'reader-light': light }">
+        <input
+            ref="fileInput"
+            type="file"
+            hidden
+            accept="application/pdf,.pdf"
+            :disabled="loading"
+            @change="fileChanged"
+        />
+        <ReaderToolbar
+            v-model:sidebar="sidebarOpen"
+            v-model:spread="spread"
+            v-model:continuous="continuous"
+            v-model:light="light"
+            v-model:panel="panelVisible"
+            v-model:url="url"
+            :page="page"
+            :total="pageCount"
+            :title="title"
+            :ready="ready"
+            :loading="loading"
+            :zoom="zoom"
+            :scale="scale"
+            :bookmarked="bookmarked"
+            :saving="bookmarkSaving"
+            :spotlight="highlighting"
+            :set-spotlight="setSpotlight"
+            @file="fileInput?.click()"
+            @link="openUrl()"
+            @bookmark="toggleBookmark"
+            @jump="turn"
+            @step="session?.step($event)"
+            @zoom="changeScale"
+            @rotate="rotate"
+        />
+        <div v-if="error" class="reader-error reader-controls" role="alert">
+            {{ error }}
+            <button :aria-label="t('pdf.dismiss')" @click="error = ''"><X /></button>
         </div>
-        <p v-if="error" class="reader-error error" role="alert">{{ error }}</p>
-        <div v-if="!pageCount" class="reader-welcome">
+        <div v-if="!pageCount" class="reader-welcome reader-controls">
             <h1>{{ t('pdf.emptyTitle') }}</h1>
-            <p class="muted">{{ t('pdf.emptyHint') }}</p>
-            <p class="muted small">{{ t('pdf.textLayerHint') }}</p>
+            <p>{{ t('pdf.emptyHint') }}</p>
+            <button class="reader-open" :disabled="loading" @click="fileInput?.click()">
+                <FolderOpen />
+                {{ loading ? t('pdf.opening') : t('pdf.openFile') }}
+            </button>
+            <form @submit.prevent="openUrl()">
+                <input
+                    v-model="url"
+                    :placeholder="t('pdf.urlPlaceholder')"
+                    :aria-label="t('pdf.urlPlaceholder')"
+                    required
+                />
+                <button :disabled="loading">{{ t('pdf.openLink') }}</button>
+            </form>
+            <p>{{ t('pdf.textLayerHint') }}</p>
         </div>
         <div v-show="pageCount" class="reader-body">
             <aside
-                v-if="sidebar"
-                class="reader-sidebar"
-                :aria-label="sidebar === 'outline' ? t('pdf.documentOutline') : t('pdf.myBookmarks')"
+                v-if="sidebarOpen && ready && session"
+                class="reader-sidebar reader-controls"
+                :aria-label="t('pdf.documentOutline')"
             >
-                <template v-if="sidebar === 'outline'">
-                    <h2>{{ t('pdf.documentOutline') }}</h2>
+                <nav>
+                    <button
+                        v-for="tab in tabs"
+                        :key="tab.id"
+                        :aria-pressed="sidebar === tab.id"
+                        @click="sidebar = tab.id"
+                    >
+                        <component :is="tab.icon" />
+                        {{ tab.title }}
+                    </button>
+                </nav>
+                <PdfThumbnails
+                    v-if="sidebar === 'preview'"
+                    :key="rotation"
+                    :session="session"
+                    :count="pageCount"
+                    :current="page"
+                    :rotation="rotation"
+                    @jump="turn"
+                />
+                <div v-else-if="sidebar === 'outline'" class="reader-list">
                     <p v-if="outlineLoading" role="status">{{ t('pdf.loadingOutline') }}</p>
                     <p v-else-if="outlineError" role="alert">
                         {{ outlineError }}
                         <button @click="loadOutline">{{ t('common.retry') }}</button>
                     </p>
                     <p v-else-if="!outline?.length">{{ t('pdf.emptyOutline') }}</p>
-                    <ul v-else class="pdf-navigation">
-                        <li
-                            v-for="(entry, index) in outline"
-                            :key="index"
-                            :style="{ paddingInlineStart: Math.min(8, entry.depth) * 10 + 'px' }"
-                        >
-                            <button v-if="entry.destination" class="quiet" @click="jumpTo(entry)">
-                                {{ entry.title }}
-                            </button>
-                            <span v-else>{{ entry.title }}</span>
-                        </li>
-                    </ul>
-                </template>
-                <template v-else>
-                    <h2>{{ t('pdf.myBookmarks') }}</h2>
+                    <PdfOutline v-else :entries="outline" :session="session" :current="page" @jump="jumpTo" />
+                </div>
+                <div v-else class="reader-list">
                     <p v-if="!bookmarks.length">{{ t('pdf.bookmarkHint') }}</p>
                     <ul v-else class="pdf-navigation">
-                        <li v-for="bookmark in bookmarks" :key="bookmark.page">
+                        <li
+                            v-for="bookmark in bookmarks"
+                            :key="bookmark.page"
+                            :class="{ current: page === bookmark.page }"
+                        >
                             <button
-                                class="quiet"
+                                class="outline-title"
                                 :aria-current="page === bookmark.page ? 'page' : undefined"
                                 @click="turn(bookmark.page)"
                             >
+                                <Bookmark />
                                 {{ t('pdf.bookmarkPage', { page: bookmark.page }) }}
                             </button>
                         </li>
                     </ul>
-                </template>
+                </div>
+                <footer>
+                    <button :disabled="bookmarkSaving" :aria-pressed="bookmarked" @click="toggleBookmark">
+                        <Bookmark :fill="bookmarked ? 'currentColor' : 'none'" />
+                        {{ bookmarked ? t('pdf.removeBookmark') : t('pdf.addBookmark') }}
+                    </button>
+                    <span>{{ t('pdf.bookmarkPage', { page }) }}</span>
+                </footer>
             </aside>
-            <div class="pdf-stage">
+            <div class="pdf-stage" @pointerdown="closeNarrowSidebar">
                 <div
                     ref="container"
                     class="pdf-scroll"
@@ -558,10 +566,9 @@ onBeforeUnmount(() => {
             </div>
         </div>
         <ReadingPanel
-            v-if="ready"
-            v-show="panelVisible"
+            v-if="ready && panelVisible"
+            standalone
             :source-id="documentId"
-            :active="panelVisible"
             :source-for-word="sourceForWord"
             :words="words"
             :counts="counts"
@@ -569,6 +576,7 @@ onBeforeUnmount(() => {
             :status="status"
             :highlighted="highlighting"
             :set-spotlight="setSpotlight"
+            @close="panelVisible = false"
             @select="select"
             @drag-start="onPanelDragStart"
         />

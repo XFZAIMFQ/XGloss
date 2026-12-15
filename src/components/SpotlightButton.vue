@@ -33,6 +33,7 @@ async function toggle() {
             @click="toggle"
         >
             <Highlighter :size="16" />
+            <slot />
         </button>
         <span v-if="error" class="spotlight-error error small" role="alert">{{ error }}</span>
     </span>

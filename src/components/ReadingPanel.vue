@@ -23,6 +23,7 @@ const props = withDefaults(
     defineProps<{
         sourceId: string
         active?: boolean
+        standalone?: boolean
         words: Word[] | undefined
         counts: Map<string, number>
         status: string
@@ -33,10 +34,10 @@ const props = withDefaults(
     }>(),
     { active: true },
 )
-const emit = defineEmits<{ select: [word: string, anchor: HTMLElement]; dragStart: [] }>()
+const emit = defineEmits<{ select: [word: string, anchor: HTMLElement]; dragStart: []; close: [] }>()
 const panelId = useId()
 const floating = ref<HTMLElement>()
-const expanded = ref(false)
+const expanded = ref(props.standalone)
 const trigger = ref<HTMLButtonElement>()
 const closeButton = ref<HTMLButtonElement>()
 const list = ref<HTMLElement>()
@@ -93,7 +94,7 @@ watch(
     () => props.sourceId,
     () => {
         scope++
-        expanded.value = false
+        expanded.value = props.standalone
         snapshot.value = undefined
         scrollOffset = 0
         confirmed.value.clear()
@@ -239,6 +240,7 @@ async function expand(event: MouseEvent) {
 }
 
 async function collapse() {
+    if (props.standalone) return emit('close')
     scrollOffset = list.value?.scrollTop ?? 0
     expanded.value = false
     await nextTick()

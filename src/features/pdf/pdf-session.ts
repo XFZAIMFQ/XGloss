@@ -8,7 +8,6 @@ import {
     type PDFDocumentProxy,
 } from 'pdfjs-dist'
 import { EventBus, PDFLinkService, PDFViewer, ScrollMode, SpreadMode } from 'pdfjs-dist/web/pdf_viewer.mjs'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { browser } from 'wxt/browser'
 import {
     contextAround,
@@ -19,7 +18,7 @@ import {
 } from '../../domain/vocabulary'
 import type { Word } from '../../domain/models'
 
-GlobalWorkerOptions.workerSrc = workerUrl
+GlobalWorkerOptions.workerSrc = new URL('pdf/worker.mjs', browser.runtime.getURL('/')).href
 
 export interface PdfLayout {
     spread: boolean
@@ -33,6 +32,19 @@ export interface PdfOutlineEntry {
 const textBudget = 1_000_000
 const highlightBudget = 5_000
 const highlightNodeBudget = 5_000
+
+function prepareSelection(layer: Element) {
+    // A text layer may be reused on zoom. Classify spans once, even with Spotlight off.
+    const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT)
+    for (let i = 0; i < highlightNodeBudget; i++) {
+        const node = walker.nextNode()
+        const span = node?.parentElement
+        if (!node) break
+        if (span?.dir !== 'ltr' || span.getAttribute('role') !== 'presentation') continue
+        if (span.hasAttribute('data-xg-text')) continue
+        span.setAttribute('data-xg-text', node.nodeValue === ' ' ? 'space' : 'word')
+    }
+}
 
 export class PdfSession {
     document: PDFDocumentProxy | undefined
@@ -49,26 +61,44 @@ export class PdfSession {
     private canNavigate = false
     private lastWheel = -Infinity
     private textCache = new Map<number, Promise<string>>()
+    private readonly resize: ResizeObserver
+    private resizeFrame = 0
 
     constructor(
         private readonly container: HTMLDivElement,
-        viewer: HTMLDivElement,
+        private readonly viewerElement: HTMLDivElement,
         pageChanged: (page: number) => void,
+        scaleChanged: (scale: number) => void,
     ) {
         const abortSignal = this.controller.signal
         const options = {
             container,
-            viewer,
+            viewer: viewerElement,
             eventBus: this.events,
             linkService: this.links,
             annotationMode: AnnotationMode.DISABLE,
             annotationEditorMode: AnnotationEditorType.DISABLE,
             enableAutoLinking: false,
-            maxCanvasPixels: 8_000_000,
+            // Keep an A4 page at 200% on a 1.5 DPR display within one 32 MiB RGBA buffer.
+            maxCanvasPixels: 8 * 1024 * 1024,
             abortSignal,
         }
         this.viewer = new PDFViewer(options)
         this.links.setViewer(this.viewer)
+        this.events.on('scalechanging', ({ scale }: { scale: number }) => scaleChanged(scale), {
+            signal: abortSignal,
+        })
+        this.resize = new ResizeObserver(() => {
+            if (!this.canNavigate || this.resizeFrame) return
+            this.resizeFrame = requestAnimationFrame(() => {
+                this.resizeFrame = 0
+                const scale = this.viewer.currentScaleValue
+                if (this.canNavigate && (scale === 'page-fit' || scale === 'page-width')) {
+                    this.setScale(scale)
+                }
+            })
+        })
+        this.resize.observe(container)
         this.events.on(
             'pagechanging',
             ({ pageNumber }: { pageNumber: number }) => {
@@ -76,7 +106,15 @@ export class PdfSession {
             },
             { signal: abortSignal },
         )
-        this.events.on('textlayerrendered', () => this.scheduleHighlights(), { signal: abortSignal })
+        this.events.on(
+            'textlayerrendered',
+            ({ source }: { source: { div: HTMLElement } }) => {
+                const layer = source.div.querySelector('.textLayer')
+                if (layer) prepareSelection(layer)
+                this.scheduleHighlights()
+            },
+            { signal: abortSignal },
+        )
         this.events.on('updateviewarea', () => this.scheduleHighlights(), { signal: abortSignal })
     }
 
@@ -123,6 +161,9 @@ export class PdfSession {
                 { once: true, signal },
             )
         })
+        // Match PDF.js's language-neutral measurement canvas until it applies PDF metadata.
+        // Never inherit the UI locale or the previous document's language.
+        this.viewerElement.lang = 'und'
         this.links.setDocument(document)
         this.viewer.setDocument(document)
         // Capture the viewer's initialization failure as well as cancellation or timeout.
@@ -199,6 +240,54 @@ export class PdfSession {
         return this.links.goToDestination(destination)
     }
 
+    async destinationPage(destination: PdfOutlineEntry['destination']): Promise<number | undefined> {
+        const document = this.document
+        if (!document || !destination) return
+        const target =
+            typeof destination === 'string' ? await document.getDestination(destination) : destination
+        const ref: unknown = target?.[0]
+        if (typeof ref === 'number' && Number.isInteger(ref) && ref >= 0 && ref < document.numPages)
+            return ref + 1
+        if (
+            ref &&
+            typeof ref === 'object' &&
+            'num' in ref &&
+            'gen' in ref &&
+            typeof ref.num === 'number' &&
+            typeof ref.gen === 'number' &&
+            this.document === document
+        ) {
+            const reference = { num: ref.num, gen: ref.gen }
+            return document.cachedPageNumber(reference) ?? (await document.getPageIndex(reference)) + 1
+        }
+    }
+
+    async drawThumbnail(number: number, canvas: HTMLCanvasElement, rotation: number, signal: AbortSignal) {
+        const document = this.document
+        if (!document) return
+        const page = await document.getPage(number)
+        if (signal.aborted || this.document !== document) return
+        const angle = (page.rotate + rotation) % 360
+        const size = page.getViewport({ scale: 1, rotation: angle })
+        const scale = Math.min(180 / size.width, 254 / size.height)
+        const viewport = page.getViewport({ scale, rotation: angle })
+        canvas.width = Math.min(180, Math.ceil(viewport.width))
+        canvas.height = Math.min(254, Math.ceil(viewport.height))
+        const task = page.render({ canvas, viewport, annotationMode: AnnotationMode.DISABLE })
+        const cancel = () => task.cancel()
+        signal.addEventListener('abort', cancel, { once: true })
+        try {
+            await task.promise
+        } finally {
+            signal.removeEventListener('abort', cancel)
+            if (
+                this.document === document &&
+                !Array.from(this.viewer.getCachedPageViews()).some((view) => view.pdfPage === page)
+            )
+                page.cleanup()
+        }
+    }
+
     pageForWord(word: string): number | undefined {
         return this.firstPages.get(normalizeWord(word))
     }
@@ -262,6 +351,7 @@ export class PdfSession {
                 if (++nodes > highlightNodeBudget || characters >= textBudget) break pages
                 const text = (node.textContent ?? '').slice(0, Math.min(20_000, textBudget - characters))
                 characters += text.length
+                if (text === ' ') continue
                 for (const token of tokenize(text)) {
                     const kind = highlightKind(this.words.get(token.key))
                     if (!kind) continue
@@ -309,6 +399,8 @@ export class PdfSession {
 
     async close() {
         this.canNavigate = false
+        cancelAnimationFrame(this.resizeFrame)
+        this.resizeFrame = 0
         this.container.removeEventListener('wheel', this.wheel)
         this.documentController.abort()
         this.documentController = new AbortController()
@@ -326,6 +418,7 @@ export class PdfSession {
     }
 
     async destroy() {
+        this.resize.disconnect()
         try {
             await this.close()
         } finally {

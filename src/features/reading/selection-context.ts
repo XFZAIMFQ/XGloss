@@ -6,13 +6,27 @@ export interface SelectionSnippet {
     textFragment?: string
 }
 
-export function selectionContext(
-    range: Range,
-    selected: string,
-    block?: Element | null,
-    separator = '',
-): string {
-    return selectionContextWithFragment(range, selected, block, separator).context
+// A PDF page may have thousands of word/space nodes. Start at the actual
+// occurrence, so later occurrences keep their own sentence within a fixed budget.
+export function pdfSelectionContext(range: Range, selected: string, layer: Element): string {
+    const { startContainer: start, endContainer: end, startOffset, endOffset } = range
+    if (!(start instanceof Text) || !(end instanceof Text) || !layer.contains(end)) return selected
+    const walker = layer.ownerDocument.createTreeWalker(layer, NodeFilter.SHOW_TEXT)
+    let before = start.data.slice(Math.max(0, startOffset - 500), startOffset)
+    let after = end.data.slice(endOffset, endOffset + 500)
+    walker.currentNode = start
+    for (let i = 0; i < 128 && before.length < 500; i++) {
+        const node = walker.previousNode()
+        if (!node) break
+        before = (node.nodeValue ?? '').slice(-500) + ' ' + before
+    }
+    walker.currentNode = end
+    for (let i = 0; i < 128 && after.length < 500; i++) {
+        const node = walker.nextNode()
+        if (!node) break
+        after += ' ' + (node.nodeValue ?? '').slice(0, 500)
+    }
+    return contextAround(before + selected + after, selected, 1000, before.length)
 }
 
 export function selectionContextWithFragment(

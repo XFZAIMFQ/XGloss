@@ -18,7 +18,7 @@ function makePdf(pages) {
         objects.push(
             `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentId} 0 R >>`,
         )
-        const stream = `BT /F1 18 Tf 50 700 Td (Hardware register learning vocabulary page ${index + 1}) Tj ET`
+        const stream = `BT /F1 18 Tf 3 Tw 50 700 Td (Hardware register learning vocabulary page ${index + 1}) Tj ET`
         objects.push(`<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`)
     }
     objects[1] = `<< /Type /Pages /Kids [${children.join(' ')}] /Count ${pages} >>`
@@ -643,6 +643,7 @@ try {
     await editedJaCard.getByRole('button', { name: '置顶词库' }).click()
     await editedJaCard.getByRole('button', { name: '取消置顶', pressed: true }).waitFor()
     await library.getByRole('button', { name: '打开词库 - 阅读收藏' }).click()
+    await library.getByRole('combobox', { name: '排序方式' }).waitFor()
     assert.ok(
         await library.locator('.library-toolbar').evaluate((toolbar) => {
             const controls = [...toolbar.querySelectorAll('button[role="combobox"], input')]
@@ -910,27 +911,86 @@ try {
         .locator('input[type=file]')
         .setInputFiles({ name: 'technical-handbook.pdf', mimeType: 'application/pdf', buffer: pdf })
     await reader.locator('.textLayer span').first().waitFor()
+    const readerButton = (name) => reader.getByRole('button', { name, exact: true })
+    const spreadButton = readerButton('双页')
+    assert.equal(await spreadButton.getAttribute('aria-pressed'), 'true')
+    assert.equal(await reader.locator('input[type=file]').isVisible(), false)
+    assert.equal(await reader.locator('.pdfViewer').getAttribute('lang'), 'und')
+    assert.equal(await reader.locator('.reader-light').count(), 0)
+    await readerButton('更多').click()
+    await readerButton('切换到浅色主题').click()
+    await readerButton('切换到深色主题').click()
+    await reader.keyboard.press('Escape')
+    await readerButton('切换侧栏').click()
+    assert.equal(await reader.locator('.reader-sidebar').count(), 0)
+    await readerButton('切换侧栏').click()
+    await readerButton('预览').click()
+    const thumbnails = reader.locator('.pdf-thumbnails')
+    await thumbnails.locator('canvas:not([width="0"])').first().waitFor()
+    await thumbnails.evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+    })
+    await thumbnails.getByRole('button', { name: '第 300 页' }).waitFor()
+    assert.ok((await thumbnails.locator('canvas').count()) <= 24)
+    await thumbnails.getByRole('button', { name: '第 299 页' }).click()
+    await reader.waitForFunction(() => document.querySelector('input[aria-label="页码"]').value === '299')
+    await reader.getByLabel('页码', { exact: true }).fill('1')
+    await reader.getByLabel('页码', { exact: true }).press('Enter')
+    await thumbnails.getByRole('button', { name: '第 1 页', exact: true }).waitFor()
+    await readerButton('目录').click()
+    assert.equal(await thumbnails.locator('canvas').count(), 0)
+    await readerButton('放大').click()
+    await readerButton('适合页面').click()
+    await reader.locator('.reader-toolbar .spotlight-button').click()
+    await reader.waitForFunction(() => (CSS.highlights.get('xgloss-unknown')?.size ?? 0) > 0)
+    await reader.locator('.reader-toolbar .spotlight-button').click()
+    await reader.waitForFunction(() => CSS.highlights.size === 0)
+    await spreadButton.click()
     await reader.getByRole('button', { name: '词汇面板', exact: true }).click()
+    await readerButton('收起面板').click()
     await reader.locator('.pdf-scroll').hover({ position: { x: 30, y: 100 } })
     await reader.mouse.wheel(0, 1100)
     await reader.waitForFunction(() => Number(document.querySelector('input[aria-label="页码"]')?.value) > 1)
-    await reader.getByLabel('页面布局', { exact: true }).selectOption('true')
+    await spreadButton.click()
+    await readerButton('更多').click()
     await reader.getByLabel('滚动方式', { exact: true }).selectOption('false')
+    await reader.keyboard.press('Escape')
     await reader.getByLabel('页码', { exact: true }).fill('1')
     await reader.getByLabel('页码', { exact: true }).press('Tab')
-    const rightText = reader.locator('[data-page-number="2"] .textLayer span').first()
+    const rightLayer = reader.locator('[data-page-number="2"] .textLayer')
+    const rightText = rightLayer
+        .locator('span')
+        .filter({ hasText: /^register$/ })
+        .first()
     await rightText.waitFor()
-    await rightText.evaluate((span) => {
-        const text = span.firstChild
-        const start = text.textContent.indexOf('register')
+    assert.ok(
+        await rightText.evaluate((span) => {
+            const canvas = span.closest('.page').querySelector('canvas').getBoundingClientRect()
+            const text = span.closest('.textLayer').getBoundingClientRect()
+            return ['left', 'top', 'width', 'height'].every((key) => Math.abs(canvas[key] - text[key]) < 1)
+        }),
+        'PDF canvas must match the text layer, including both page borders',
+    )
+    // Derive drag endpoints from the fixture's Helvetica advances and Tw, independently of the DOM word.
+    const box = await rightLayer.boundingBox()
+    const startX = box.x + ((50 + 4.612 * 18 + 3) * box.width) / 612
+    const endX = startX + (3.334 * 18 * box.width) / 612
+    const dragY = box.y + (86 * box.height) / 792
+    const wordBounds = await rightText.evaluate((span) => {
         const range = document.createRange()
-        range.setStart(text, start)
-        range.setEnd(text, start + 'register'.length)
-        const selection = window.getSelection()
-        selection.removeAllRanges()
-        selection.addRange(range)
-        span.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+        range.selectNodeContents(span)
+        const { left, right } = range.getBoundingClientRect()
+        return { left, right }
     })
+    assert.ok(
+        Math.abs(wordBounds.left - startX) < 1 && Math.abs(wordBounds.right - endX) < 1,
+        'PDF word boundaries should follow the actual advances including word spacing',
+    )
+    await reader.mouse.move(startX + 0.3, dragY)
+    await reader.mouse.down()
+    await reader.mouse.move(endX - 0.3, dragY, { steps: 5 })
+    await reader.mouse.up()
+    assert.equal(await reader.evaluate(() => getSelection().toString()), 'register')
     await reader.waitForFunction(() => {
         const popup = document.querySelector('.floating-card')?.getBoundingClientRect()
         const selection = window.getSelection()
@@ -964,14 +1024,27 @@ try {
         'Selecting a word in the right page must save page 2 and its context',
     )
     await reader.getByRole('button', { name: '关闭词卡' }).click()
-    await rightText.evaluate((span) => {
+    await rightLayer.evaluate((layer) => {
+        const spans = layer.querySelectorAll('span[role="presentation"]')
+        const last = spans[spans.length - 1].firstChild
         const range = document.createRange()
-        range.selectNodeContents(span)
+        range.setStart(spans[0].firstChild, 0)
+        range.setEnd(last, last.length)
         const selection = window.getSelection()
         selection.removeAllRanges()
         selection.addRange(range)
-        span.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+        layer.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
     })
+    assert.equal(
+        await rightLayer.evaluate((layer) => {
+            const clipboardData = new DataTransfer()
+            layer.dispatchEvent(
+                new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }),
+            )
+            return clipboardData.getData('text/plain')
+        }),
+        'Hardware register learning vocabulary page 2',
+    )
     await reader.locator('.word-card').getByText('这是完整的选区译文.', { exact: true }).waitFor()
     assert.equal(await reader.locator('.word-card .word-rating-controls').count(), 0)
     assert.ok(
@@ -992,14 +1065,17 @@ try {
     await reader.getByRole('button', { name: '书签', exact: true }).click()
     await reader.getByRole('button', { name: '第 3 页', exact: true }).waitFor()
     await reader.getByRole('button', { name: '书签', exact: true }).click()
-    await reader.getByLabel('页面布局', { exact: true }).selectOption('false')
+    await spreadButton.click()
     await reader.getByLabel('页码', { exact: true }).fill('300')
     await reader.getByLabel('页码', { exact: true }).press('Tab')
     await reader.getByLabel('缩放', { exact: true }).selectOption('1.5')
     await reader.getByRole('button', { name: '旋转', exact: true }).click()
-    await reader.waitForFunction(() =>
-        document.querySelector('[data-page-number="300"] .textLayer')?.textContent?.includes('page 300'),
-    )
+    // PDF.js retains the previous hidden text layer until the rotated canvas is ready.
+    await reader
+        .locator('[data-page-number="300"] .textLayer[data-main-rotation="90"]')
+        .filter({ hasText: 'page 300' })
+        .first()
+        .waitFor()
     assert.ok((await reader.locator('.pdfViewer .page canvas').count()) <= 2)
     const geometry = await reader.evaluate(() => {
         const canvas = document.querySelector('[data-page-number="300"] canvas').getBoundingClientRect()
@@ -1007,6 +1083,8 @@ try {
             .querySelector('[data-page-number="300"] .textLayer span')
             .getBoundingClientRect()
         return {
+            canvas: canvas.toJSON(),
+            text: text.toJSON(),
             inside:
                 text.left >= canvas.left - 2 &&
                 text.right <= canvas.right + 2 &&
@@ -1015,7 +1093,7 @@ try {
             rotatedAlignment: text.left - canvas.left > canvas.width * 0.8,
         }
     })
-    assert.ok(geometry.inside, 'PDF text layer must align with the rendered page')
+    assert.ok(geometry.inside, 'PDF text layer must align with the rendered page ' + JSON.stringify(geometry))
     assert.ok(geometry.rotatedAlignment, 'The rotated text layer must align with the original baseline')
     await reader.screenshot({ path: resolve(directory, 'pdf.png') })
     await reader.reload()
@@ -1023,7 +1101,7 @@ try {
         .locator('input[type=file]')
         .setInputFiles({ name: 'technical-handbook.pdf', mimeType: 'application/pdf', buffer: pdf })
     await reader.waitForFunction(() => document.querySelector('input[aria-label="页码"]')?.value === '300')
-    await reader.getByRole('button', { name: /^展开阅读面板/ }).click()
+    await readerButton('词汇面板').click()
     await reader.locator('.statistics').getByText('1,500', { exact: true }).waitFor({ timeout: 30_000 })
     await reader.getByRole('button', { name: '收起面板' }).click()
     await reader.getByRole('button', { name: '书签', exact: true }).click()
@@ -1031,6 +1109,7 @@ try {
     await reader.waitForFunction(() => document.querySelector('input[aria-label="页码"]')?.value === '3')
     await reader.getByRole('button', { name: '移除本页书签' }).click()
     await reader.getByText('使用工具栏为当前页添加书签.', { exact: true }).waitFor()
+    await readerButton('更多').click()
     await reader.getByPlaceholder('在线 PDF 链接').fill(origin + '/sample.pdf')
     await reader.getByRole('button', { name: '打开链接', exact: true }).click()
     await reader.waitForFunction(

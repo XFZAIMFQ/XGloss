@@ -1,5 +1,20 @@
 # Implementation Status & Verification Log
 
+## 2026-12-15 PDF word selection and Spotlight
+
+- Reproduced on the 1,347-page RP2350 Datasheet, viewer page 124 (printed 123). The line containing “interrupt handler” used 1.55486 pt of extra word spacing. The previous text layer fit one substitute-font run to the line width. Its internal word boundaries drifted despite matching page bounds. The viewer now keeps word starts from the PDF text matrix. Selection context walks up to 128 nodes in each direction from the selected occurrence. Verified a repeated “processor” near the end of the page retained the Technical Reference Manual sentence.
+- In isolated headless Chromium at 2560 × 1280 CSS pixels, 200% zoom and DPR 1.5, derived drag coordinates from PDF text advances and word spacing independently of DOM ranges. Checked 15 words on that line, three heading words and two phrases. Exact mouse selections and plain text from synthetic copy events improved from 14/20 to 20/20. Maximum horizontal Spotlight boundary difference for the seven words from “interrupt” through “access” fell from about 6.75 to 0.15 CSS px, measured against PDF advances scaled to the displayed page. These are advance positions, not the edges of painted ink. The same 20 samples passed at zoom/DPR pairs 100%/1, 150%/1.25 and 200%/2.
+- At 200% and DPR 1.5 this page now uses a 2379 × 3366 main canvas at 1586 × 2244 CSS pixels. The previous main buffer was 1188 × 1680 with a separate detail canvas. The larger canvas budget avoids resampling that detail canvas on this configuration. Larger displays can still trigger detail rendering.
+- Remaining checks include complex scripts, ligatures, unusually dense content beyond the split budget, partial-word selection within a run and long-session memory use. Native double-click treats the hyphen in “pre-empting” as a word separator. Dragging the full compound copied it intact.
+
+## 2026-12-15 PDF reader and Spotlight alignment
+
+- The reader opens in dark mode with one toolbar, collapsible outline, page previews and bookmarks. At startup, widths of at least 1,200 CSS pixels use two pages and widths below 800 start with the sidebar closed. The theme switch applies to the current reader instance.
+- PDF.js pages use content-box sizing. The viewer resets to `lang="und"` when opening a document so untagged text does not inherit the Chinese UI locale. PDF.js can then apply the document language. The thumbnail list renders one page at a time with up to 24 canvases of at most 180 × 254 pixels. Leaving the window cancels work and clears buffers.
+- Compared the previous and updated builds in isolated headless Chromium using the 1,347-page RP2350 Datasheet, page 2 at 100% zoom, 2560 × 1280 CSS pixels and device scale factor 1.5. Both used a 1188 × 1683 bitmap. The old canvas displayed at 774 × 1104 CSS pixels against a 792 × 1122 text layer. Both now measure 792 × 1122. In the line beginning “RPL reserves”, the last word's highlight center differed from the dark glyph center by about 90 device pixels before and 2 after (horizontal bounding-box midpoints, red channel below 142 for ink). Individual word boxes can still differ by several pixels.
+- At 1600 × 1024, checked page 2 with device scale factors 1, 1.25, 1.5 and 2. Canvas and text layer bounds matched in all 20 cases (two-page fit, 100%, 125%, single-page fit and single-page fit rotated 90°). Also checked outline navigation and thumbnail jumps to the last page. This does not establish glyph accuracy on every page, parity with native Chrome, or sustained memory use during long scrolling sessions.
+- Passed typecheck, lint, 50 unit tests, production build and the Chromium smoke suite including the 300-page PDF fixture.
+
 ## 2026-11-20 CI/Release, Multi-Profile Providers, Library Management, Google Drive Sync & External Wordbooks
 
 - Added GitHub Actions workflow (`.github/workflows/release.yml`) triggered only on tag pushes (`*`) or manual `workflow_dispatch` to run checks, package `.output/*.zip`, upload artifacts, and publish GitHub Releases on tags.

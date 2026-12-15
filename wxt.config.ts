@@ -1,9 +1,15 @@
 import { t } from './src/i18n'
 import { defineConfig } from 'wxt'
+import { pdfTextWorker } from './scripts/pdf-text-worker'
 
 export default defineConfig({
     srcDir: 'src',
     modules: ['@wxt-dev/module-vue'],
+    hooks: {
+        async 'build:publicAssets'(_, files) {
+            files.push({ relativeDest: 'pdf/worker.mjs', contents: await pdfTextWorker() })
+        },
+    },
     manifest: {
         name: 'XGloss',
         description: t('extension.description'),
