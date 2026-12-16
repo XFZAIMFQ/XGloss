@@ -26,7 +26,7 @@ button,
     padding: 0 13px;
     border-radius: 6px;
     border: 1px solid var(--line);
-    background: #ffffff;
+    background: var(--surface);
     color: var(--ink);
     font-size: 13px;
     font-weight: 500;
@@ -38,7 +38,7 @@ button,
 button:hover,
 .button-link:hover {
     background: var(--soft);
-    border-color: #d4d4d8;
+    border-color: light-dark(#d4d4d8, #4b4f5e);
 }
 
 button:focus-visible,
@@ -54,24 +54,24 @@ select:focus-visible {
 .primary {
     background: var(--primary);
     border-color: var(--primary);
-    color: #fafafa;
+    color: light-dark(#fafafa, #18200e);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
 }
 
 .primary:hover {
     background: var(--primary-hover);
     border-color: var(--primary-hover);
-    color: #fafafa;
+    color: light-dark(#fafafa, #18200e);
 }
 
 .destructive {
-    background: #fef2f2;
+    background: light-dark(#fef2f2, #3a2930);
     border-color: #fecaca;
-    color: #dc2626;
+    color: light-dark(#dc2626, #f69494);
 }
 
 .destructive:hover {
-    background: #fee2e2;
+    background: light-dark(#fee2e2, #3a2930);
     border-color: #fca5a5;
 }
 
@@ -103,6 +103,10 @@ select:focus-visible {
     border-color: var(--line);
 }
 
+input[hidden] {
+    display: none;
+}
+
 input:not([type='checkbox']),
 textarea,
 select {
@@ -110,7 +114,7 @@ select {
     padding: 0 11px;
     border-radius: 6px;
     border: 1px solid var(--line);
-    background: #ffffff;
+    background: var(--surface);
     color: var(--ink);
     font-size: 13px;
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
@@ -156,7 +160,7 @@ textarea {
 
 .search-field input:not([type='checkbox']) {
     padding-left: 30px;
-    background: #ffffff;
+    background: var(--surface);
     border: 1px solid var(--line);
 }
 
@@ -250,7 +254,7 @@ h3 {
     border-radius: 6px;
     font-size: 13px;
     font-weight: 500;
-    color: #52525b;
+    color: light-dark(#52525b, #d7dae1);
     transition:
         background 0.12s,
         color 0.12s;
@@ -268,7 +272,7 @@ h3 {
 
 .app-nav a.active {
     color: var(--ink);
-    background: #e4e4e7;
+    background: var(--line);
     font-weight: 600;
 }
 
@@ -284,7 +288,7 @@ h3 {
     padding: 10px;
     border-radius: 8px;
     border: 1px solid var(--line);
-    background: #ffffff;
+    background: var(--surface);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
 }
 
@@ -295,7 +299,7 @@ h3 {
     background: var(--soft);
     display: grid;
     place-items: center;
-    color: #52525b;
+    color: light-dark(#52525b, #d7dae1);
     flex-shrink: 0;
 }
 
@@ -317,12 +321,12 @@ h3 {
     margin-left: 228px;
     min-height: 100vh;
     padding: 0;
-    background: #ffffff;
+    background: var(--surface);
 }
 
 .page-header-bar {
     border-bottom: 1px solid var(--line);
-    background: #ffffff;
+    background: var(--surface);
 }
 
 .page-header-inner {
@@ -396,7 +400,7 @@ h3 {
 }
 
 .panel {
-    background: #ffffff;
+    background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 10px;
     padding: 20px;
@@ -447,7 +451,7 @@ h3 {
 .collection-card {
     position: relative;
     padding: 15px 16px;
-    background: #ffffff;
+    background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 10px;
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
@@ -484,7 +488,7 @@ h3 {
 }
 
 .collection-card.is-pinned {
-    border-color: #d4d4d8;
+    border-color: light-dark(#d4d4d8, #4b4f5e);
 }
 
 .collection-top {
@@ -521,8 +525,8 @@ h3 {
 }
 
 .pin-button.pinned {
-    color: #d97706;
-    background: #fffbeb;
+    color: light-dark(#d97706, #ffbd84);
+    background: light-dark(#fffbeb, #473522);
     border-color: #fde68a;
 }
 
@@ -622,7 +626,7 @@ h3 {
 .word-table-card {
     border: 1px solid var(--line);
     border-radius: 10px;
-    background: #ffffff;
+    background: var(--surface);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.02);
     overflow: hidden;
 }
@@ -643,7 +647,7 @@ h3 {
     font-size: 12px;
     font-weight: 500;
     color: var(--muted);
-    background: #fafafa;
+    background: light-dark(#fafafa, #1d1f24);
     border-bottom: 1px solid var(--line);
     white-space: nowrap;
 }
@@ -659,11 +663,11 @@ h3 {
 }
 
 .word-table tbody tr:hover {
-    background: #fafafa;
+    background: light-dark(#fafafa, #1d1f24);
 }
 
 .word-table tbody tr.is-selected {
-    background: #f4f4f5;
+    background: light-dark(#f4f4f5, #303239);
 }
 
 .word-table .checkbox-col {
@@ -688,7 +692,7 @@ h3 {
     justify-content: space-between;
     gap: 12px;
     padding: 10px 16px;
-    background: #f4f4f5;
+    background: light-dark(#f4f4f5, #303239);
     border-bottom: 1px solid var(--line);
     font-size: 13px;
     font-weight: 500;
@@ -741,7 +745,7 @@ h3 {
 .collection-meaning {
     margin: 0;
     font-size: 13px;
-    color: #27272a;
+    color: light-dark(#27272a, #d6f795);
     overflow-wrap: anywhere;
 }
 
@@ -759,8 +763,8 @@ h3 {
     padding: 0 7px;
     border-radius: 5px;
     border: 1px solid var(--line);
-    background: #ffffff;
-    color: #52525b;
+    background: var(--surface);
+    color: light-dark(#52525b, #d7dae1);
     font-size: 11px;
     font-weight: 500;
     box-shadow: none;
@@ -773,22 +777,22 @@ h3 {
 }
 
 .word-rating-controls button[aria-pressed='true'] {
-    color: #92400e;
-    background: #fef3c7;
+    color: light-dark(#92400e, #ffbd84);
+    background: light-dark(#fef3c7, #473522);
     border-color: #fcd34d;
     font-weight: 700;
 }
 
 .word-rating-controls button[aria-pressed='true']:nth-last-child(2) {
-    color: #166534;
-    background: #dcfce7;
+    color: light-dark(#166534, #c7ef9c);
+    background: light-dark(#dcfce7, #313d2a);
     border-color: #86efac;
 }
 
 .word-rating-controls button[aria-pressed='true']:last-child {
-    color: #52525b;
+    color: light-dark(#52525b, #d7dae1);
     background: var(--soft);
-    border-color: #d4d4d8;
+    border-color: light-dark(#d4d4d8, #4b4f5e);
 }
 
 /* Preserve WordCard inner button sizes inside detail modal */
@@ -815,7 +819,7 @@ h3 {
     justify-content: space-between;
     gap: 12px;
     padding: 10px 16px;
-    background: #fafafa;
+    background: light-dark(#fafafa, #1d1f24);
     border-top: 1px solid var(--line);
     font-size: 12px;
     color: var(--muted);
@@ -840,7 +844,7 @@ h3 {
     padding: 0 13px;
     border-radius: 6px;
     border: 1px solid var(--line);
-    background: #ffffff;
+    background: var(--surface);
     color: var(--ink);
     font-size: 13px;
     font-weight: 500;
@@ -851,7 +855,7 @@ h3 {
 
 .import-button:hover {
     background: var(--soft);
-    border-color: #d4d4d8;
+    border-color: light-dark(#d4d4d8, #4b4f5e);
 }
 
 .empty {
@@ -893,7 +897,7 @@ h3 {
     max-width: 100%;
     max-height: calc(100vh - 40px);
     overflow-y: auto;
-    background: #ffffff;
+    background: var(--surface);
     border: 1px solid var(--line);
     padding: 20px 22px;
     border-radius: 12px;
@@ -951,7 +955,7 @@ h3 {
     padding: 0 8px;
     border-radius: 6px;
     border: 1px solid var(--line);
-    background: #ffffff;
+    background: var(--surface);
     color: var(--ink);
     font-size: 12px;
     font-weight: 500;
@@ -980,7 +984,7 @@ h3 {
     padding: 12px;
     border: 1px solid var(--line);
     border-radius: 8px;
-    background: #ffffff;
+    background: var(--surface);
     cursor: pointer;
     transition:
         border-color 0.14s ease,
@@ -988,18 +992,18 @@ h3 {
 }
 
 .radio-card:hover {
-    border-color: #d4d4d8;
-    background: #fafafa;
+    border-color: light-dark(#d4d4d8, #4b4f5e);
+    background: light-dark(#fafafa, #1d1f24);
 }
 
 .radio-card.selected {
     border-color: var(--primary);
-    background: #f4f4f5;
+    background: light-dark(#f4f4f5, #303239);
 }
 
 .radio-card.is-danger.selected {
-    border-color: #dc2626;
-    background: #fef2f2;
+    border-color: light-dark(#dc2626, #f69494);
+    background: light-dark(#fef2f2, #3a2930);
 }
 
 .radio-card input[type='radio'] {
@@ -1045,7 +1049,7 @@ h3 {
     text-align: center;
     border: 1px dashed var(--line);
     border-radius: 8px;
-    background: #fafafa;
+    background: light-dark(#fafafa, #1d1f24);
 }
 
 .provider-empty strong {
@@ -1072,7 +1076,7 @@ h3 {
     padding: 14px 16px;
     border: 1px solid var(--line);
     border-radius: 10px;
-    background: #ffffff;
+    background: var(--surface);
     transition:
         border-color 0.14s ease,
         box-shadow 0.14s ease;
@@ -1113,8 +1117,8 @@ h3 {
     gap: 4px;
     padding: 2px 8px;
     border-radius: 9999px;
-    background: #dcfce7;
-    color: #166534;
+    background: light-dark(#dcfce7, #313d2a);
+    color: light-dark(#166534, #c7ef9c);
     font-size: 11px;
     font-weight: 600;
     white-space: nowrap;
@@ -1211,8 +1215,8 @@ h3 {
 }
 
 .sync-status-badge.connected {
-    background: #dcfce7;
-    color: #166534;
+    background: light-dark(#dcfce7, #313d2a);
+    color: light-dark(#166534, #c7ef9c);
 }
 
 .wordbook-config-box {
@@ -1220,7 +1224,7 @@ h3 {
     padding: 12px 14px;
     border: 1px solid var(--line);
     border-radius: 8px;
-    background: #fafafa;
+    background: light-dark(#fafafa, #1d1f24);
 }
 
 .checkbox-field {
@@ -1325,7 +1329,7 @@ h3 {
     border-radius: 7px;
     border: 1px solid transparent;
     background: transparent;
-    color: #52525b;
+    color: light-dark(#52525b, #d7dae1);
     font-size: 13px;
     font-weight: 500;
     justify-content: space-between;
@@ -1368,7 +1372,7 @@ h3 {
     font-size: 11px;
     font-weight: 600;
     color: var(--muted);
-    background: #ffffff;
+    background: var(--surface);
     border: 1px solid var(--line);
     padding: 0 7px;
     line-height: 18px;
@@ -1423,7 +1427,7 @@ h3 {
 .settings-split-list {
     border: 1px solid var(--line);
     border-radius: 10px;
-    background: #ffffff;
+    background: var(--surface);
     padding: 0 22px;
 }
 

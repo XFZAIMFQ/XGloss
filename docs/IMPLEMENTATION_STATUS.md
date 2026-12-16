@@ -1,5 +1,11 @@
 # Implementation Status & Verification Log
 
+## 2026-12-16 Workspace backups, appearance and recent PDFs
+
+- Verified typecheck, lint, 56 unit tests, production build and the Chromium smoke suite with the 300-page fixture. Browser coverage includes changing the interface language and theme across tabs, importing a portable ZIP backup in merge mode, denying snapshot access from Library, pinning and clearing PDF history while retaining progress, and reopening a file handle after reload.
+- Separate isolated Chromium profiles exported and restored an encrypted backup containing a synthetic provider key, word, progress, bookmark and display preferences. An incorrect password failed. Canceling replacement retained the target data. Confirming it restored the sample after the encrypted safety download.
+- Tested the 1,347-page RP2350 manual with a file handle from Chromium's private file system in place of the OS picker. Reopening restored viewer page 124 in single-page mode. Verified English, Simplified Chinese, Traditional Chinese and emulated system light/dark changes. Native file permission prompts after a browser restart, large backups near the 50 MB limit, crash recovery and a full native-language review remain unverified.
+
 ## 2026-12-15 PDF word selection and Spotlight
 
 - Reproduced on the 1,347-page RP2350 Datasheet, viewer page 124 (printed 123). The line containing “interrupt handler” used 1.55486 pt of extra word spacing. The previous text layer fit one substitute-font run to the line width. Its internal word boundaries drifted despite matching page bounds. The viewer now keeps word starts from the PDF text matrix. Selection context walks up to 128 nodes in each direction from the selected occurrence. Verified a repeated “processor” near the end of the page retained the Technical Reference Manual sentence.

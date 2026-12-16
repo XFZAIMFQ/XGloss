@@ -45,7 +45,11 @@ const dayError = ref('')
 const heatmapScroll = ref<HTMLElement>()
 const streaks = computed(() => activityStreaks(counts.value, first, today))
 const yearTotal = computed(() => Object.values(counts.value).reduce((sum, count) => sum + count, 0))
-const labels = { added: t('stats.added'), rated: t('stats.rated'), reviewed: t('stats.reviewed') }
+const labels = computed(() => ({
+    added: t('stats.added'),
+    rated: t('stats.rated'),
+    reviewed: t('stats.reviewed'),
+}))
 const wordsByKey = computed(() => new Map(props.words.map((word) => [word.key, word.text])))
 let summaryGeneration = 0
 let dayGeneration = 0

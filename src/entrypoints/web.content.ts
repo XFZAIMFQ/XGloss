@@ -1,3 +1,4 @@
+import { watchAppearance } from '../platform/appearance'
 import { createApp } from 'vue'
 import { browser } from 'wxt/browser'
 import { defineContentScript } from 'wxt/utils/define-content-script'
@@ -39,9 +40,16 @@ export default defineContentScript({
             document.head.append(highlightStyle)
             document.documentElement.append(host)
             const app = createApp(WebReader)
-            app.mount(container)
+            let alive = true
+            const dispose = watchAppearance(host).then((stop) => {
+                if (alive) app.mount(container)
+                else stop()
+                return stop
+            })
             close = () => {
-                app.unmount()
+                alive = false
+                void dispose.then((stop) => stop())
+                if (container.hasChildNodes()) app.unmount()
                 host.remove()
                 highlightStyle.remove()
             }

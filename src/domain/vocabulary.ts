@@ -15,10 +15,38 @@ export interface LearningLevelDefinition {
 }
 
 export const learningLevelDefinitions: readonly LearningLevelDefinition[] = [
-    { level: 1, key: 'new', english: 'New', label: t('rating.level1') },
-    { level: 2, key: 'recognized', english: 'Recognized', label: t('rating.level2') },
-    { level: 3, key: 'familiar', english: 'Familiar', label: t('rating.level3') },
-    { level: 4, key: 'learned', english: 'Learned', label: t('rating.level4') },
+    {
+        level: 1,
+        key: 'new',
+        english: 'New',
+        get label() {
+            return t('rating.level1')
+        },
+    },
+    {
+        level: 2,
+        key: 'recognized',
+        english: 'Recognized',
+        get label() {
+            return t('rating.level2')
+        },
+    },
+    {
+        level: 3,
+        key: 'familiar',
+        english: 'Familiar',
+        get label() {
+            return t('rating.level3')
+        },
+    },
+    {
+        level: 4,
+        key: 'learned',
+        english: 'Learned',
+        get label() {
+            return t('rating.level4')
+        },
+    },
 ]
 
 export function learningLevelName(level: LearningLevel): string {

@@ -39,12 +39,44 @@ const {
 
 it('upgrades a version 1 database without losing words, encounters, or PDF progress', async () => {
     const db = await database
-    expect(db.version).toBe(3)
+    expect(db.version).toBe(4)
+    expect(db.objectStoreNames.contains('history')).toBe(true)
+    expect(db.objectStoreNames.contains('handles')).toBe(true)
     expect(db.objectStoreNames.contains('collections')).toBe(true)
     expect(await db.get('words', 'legacy')).toMatchObject({ state: 'learning' })
     expect((await db.getFromIndex('encounters', 'wordDate', ['legacy', 2]))?.id).toBe('source')
     expect((await db.get('progress', 'pdf:legacy'))?.page).toBe(5)
     expect(await db.count('activities')).toBe(0)
+})
+
+it('bounds recent PDFs, keeps pinned entries and preserves progress after clearing history', async () => {
+    const { rememberPdf, listHistory, editHistory } = await import('../src/data/pdf-history')
+    const db = await database
+    await db.put('history', {
+        id: 'pdf:legacy',
+        title: 'First',
+        url: '',
+        online: false,
+        pinned: true,
+        pages: 10,
+        updatedAt: 0,
+    })
+    for (let i = 0; i < 50; i++)
+        await rememberPdf({
+            id: 'pdf:' + i,
+            title: 'Document',
+            url: '',
+            online: false,
+            pinned: false,
+            pages: 10,
+            updatedAt: 0,
+        })
+    const rows = await listHistory()
+    expect(rows).toHaveLength(50)
+    expect(rows[0]).toMatchObject({ id: 'pdf:legacy', page: 5 })
+    await editHistory('clear')
+    expect(await listHistory()).toEqual([])
+    expect((await db.get('progress', 'pdf:legacy'))?.page).toBe(5)
 })
 
 describe('persistent vocabulary', () => {

@@ -91,6 +91,10 @@ import {
     wordbookOrigin,
 } from './wordbook-sync'
 
+import { preferences, restore, snapshot } from '../data/workspace'
+import { historySchema, pdfId, preferencesSchema, viewSchema, workspaceSchema } from '../domain/workspace'
+import { listHistory, rememberPdf, editHistory, updateView } from '../data/pdf-history'
+import { setLocale } from '../i18n'
 const envelopeSchema = z.object({
     channel: z.literal('xgloss'),
     operation: z.string(),
@@ -107,6 +111,8 @@ const ongoingTranslations = new Map<
     }
 >()
 const optionsOnly = new Set([
+    'snapshot',
+    'restore',
     'settings',
     'saveSettings',
     'saveDefinitionMode',
@@ -128,6 +134,12 @@ const optionsOnly = new Set([
 ])
 const privileged = new Set([
     ...optionsOnly,
+    'savePreferences',
+    'pdfHistory',
+    'rememberPdf',
+    'pdfView',
+    'editHistory',
+    'pdfCover',
     'export',
     'import',
     'collections',
@@ -179,7 +191,7 @@ async function scheduleAutoWordbookSync(
     const binding = collection?.wordbook
     if (!collection || !binding?.autoSync) return
     const profile = profiles.find((item) => item.id === binding.profileId)
-    if (!profile) return
+    if (!profile?.token) return
     const hasPermission = await browser.permissions.contains({
         origins: [`${wordbookOrigin(profile.type)}/*`],
     })
@@ -224,6 +236,14 @@ async function notifyChanged(message: { event: string; site?: string }) {
     await Promise.allSettled([browser.runtime.sendMessage(message), notifyTabs()])
 }
 
+async function appearanceChanged() {
+    const value = await preferences()
+    setLocale(value.language, browser.i18n.getUILanguage())
+    await browser.contextMenus
+        .update('xgloss-reader', { title: t('background.openPdf') })
+        .catch(() => undefined)
+    await notifyChanged({ event: 'appearanceChanged' })
+}
 async function resolveWebSite(sender: Browser.runtime.MessageSender, tabId?: number) {
     const url = tabId === undefined ? sender.url : (await browser.tabs.get(tabId)).url
     const site = webHostname(url)
@@ -237,17 +257,32 @@ async function resolvePanelScope(sender: Browser.runtime.MessageSender): Promise
     return resolveWebSite(sender)
 }
 
+let restoring = false
+let activeRequests = 0
 export async function handleMessage(raw: unknown, sender: Browser.runtime.MessageSender) {
     try {
         const message = envelopeSchema.parse(raw)
         const extensionPage = sender.url?.startsWith(browser.runtime.getURL('/')) ?? false
         if (privileged.has(message.operation) && !extensionPage)
             throw new Error(t('background.extensionOnly'))
-        if (optionsOnly.has(message.operation) && sender.url !== browser.runtime.getURL('/options.html')) {
+        if (
+            optionsOnly.has(message.operation) &&
+            sender.url?.split(/[?#]/)[0] !== browser.runtime.getURL('/options.html')
+        ) {
             throw new Error(t('background.optionsOnly'))
         }
-        const value = await execute(message, sender)
-        return { ok: true, value }
+        if (restoring) throw new Error(t('backup.busy'))
+        if (message.operation === 'restore') {
+            if (activeRequests) throw new Error(t('backup.busy'))
+            restoring = true
+        }
+        activeRequests++
+        try {
+            return { ok: true, value: await execute(message, sender) }
+        } finally {
+            activeRequests--
+            if (message.operation === 'restore') restoring = false
+        }
     } catch (error) {
         return {
             ok: false,
@@ -261,6 +296,66 @@ async function execute(
     sender: Browser.runtime.MessageSender,
 ): Promise<unknown> {
     switch (message.operation) {
+        case 'preferences':
+            return preferences()
+        case 'savePreferences': {
+            const patch = z.record(z.string(), z.unknown()).parse(message.input)
+            if (
+                sender.url?.split(/[?#]/)[0] !== browser.runtime.getURL('/options.html') &&
+                Object.keys(patch).some((key) => key !== 'readerTheme')
+            )
+                throw new Error(t('background.optionsOnly'))
+            const next = preferencesSchema.strict().parse({ ...(await preferences()), ...patch })
+            await browser.storage.local.set({ preferences: next })
+            await appearanceChanged()
+            return next
+        }
+        case 'snapshot': {
+            const { credentials, cache } = z
+                .object({ credentials: z.boolean(), cache: z.boolean() })
+                .parse(message.input)
+            return snapshot(credentials, cache)
+        }
+        case 'restore': {
+            const { data, replace } = z
+                .object({ data: workspaceSchema, replace: z.boolean() })
+                .parse(message.input)
+            await restore(data, replace)
+            setTimeout(
+                () =>
+                    void Promise.allSettled([
+                        appearanceChanged(),
+                        notifyChanged({ event: 'vocabularyChanged' }),
+                    ]),
+                0,
+            )
+            return null
+        }
+        case 'pdfHistory':
+            return listHistory()
+        case 'rememberPdf':
+            if ((await preferences()).remember) await rememberPdf(historySchema.parse(message.input))
+            return null
+        case 'pdfCover': {
+            const { id, cover } = historySchema.pick({ id: true, cover: true }).parse(message.input)
+            const tx = (await database).transaction('history', 'readwrite')
+            const row = await tx.store.get(id)
+            if (row) await tx.store.put({ ...row, cover })
+            await tx.done
+            return null
+        }
+        case 'pdfView': {
+            const { id, view } = z.object({ id: pdfId, view: viewSchema }).parse(message.input)
+            if ((await preferences()).remember) await updateView(id, view)
+            return null
+        }
+        case 'editHistory': {
+            const { action, id } = z
+                .object({ action: z.enum(['clear', 'pin', 'remove']), id: pdfId.optional() })
+                .parse(message.input)
+            await editHistory(action, id)
+            return null
+        }
         case 'siteReading': {
             const tabId = z.number().int().nonnegative().optional().parse(message.input)
             if (tabId !== undefined && !sender.url?.startsWith(browser.runtime.getURL('/')))
@@ -584,6 +679,7 @@ async function execute(
             const profiles = await loadWordbookProfiles()
             const profile = profiles.find((item) => item.id === profileId)
             if (!profile) throw new Error(t('wordbook.profileNotFound'))
+            if (!profile.token) throw new Error(t('wordbook.tokenRequired'))
             if (!(await browser.permissions.contains({ origins: [`${wordbookOrigin(profile.type)}/*`] }))) {
                 throw new Error(t('wordbook.permissionRequired'))
             }
@@ -602,6 +698,7 @@ async function execute(
             const profiles = await loadWordbookProfiles()
             const profile = profiles.find((item) => item.id === input.profileId)
             if (!profile) throw new Error(t('wordbook.profileNotFound'))
+            if (!profile.token) throw new Error(t('wordbook.tokenRequired'))
             if (!(await browser.permissions.contains({ origins: [`${wordbookOrigin(profile.type)}/*`] }))) {
                 throw new Error(t('library.wordbookPermissionRequired'))
             }
@@ -620,6 +717,7 @@ async function execute(
             if (!binding) throw new Error(t('wordbook.notConfigured'))
             const profile = profiles.find((item) => item.id === binding.profileId)
             if (!profile) throw new Error(t('wordbook.profileNotFound'))
+            if (!profile.token) throw new Error(t('wordbook.tokenRequired'))
             if (!(await browser.permissions.contains({ origins: [`${wordbookOrigin(profile.type)}/*`] }))) {
                 throw new Error(t('library.wordbookPermissionRequired'))
             }

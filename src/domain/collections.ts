@@ -32,45 +32,162 @@ export interface TargetLanguageOption {
 }
 
 export const languageOptions: readonly LanguageOption[] = [
-    { code: 'en', flagEmoji: '🇺🇸', nativeName: 'English', label: t('language.en') },
-    { code: 'ja', flagEmoji: '🇯🇵', nativeName: '日本語', label: t('language.ja') },
-    { code: 'ko', flagEmoji: '🇰🇷', nativeName: '한국어', label: t('language.ko') },
-    { code: 'de', flagEmoji: '🇩🇪', nativeName: 'Deutsch', label: t('language.de') },
-    { code: 'fr', flagEmoji: '🇫🇷', nativeName: 'Français', label: t('language.fr') },
-    { code: 'es', flagEmoji: '🇪🇸', nativeName: 'Español', label: t('language.es') },
-    { code: 'ru', flagEmoji: '🇷🇺', nativeName: 'Русский', label: t('language.ru') },
-    { code: 'it', flagEmoji: '🇮🇹', nativeName: 'Italiano', label: t('language.it') },
+    {
+        code: 'en',
+        flagEmoji: '🇺🇸',
+        nativeName: 'English',
+        get label() {
+            return t('language.en')
+        },
+    },
+    {
+        code: 'ja',
+        flagEmoji: '🇯🇵',
+        nativeName: '日本語',
+        get label() {
+            return t('language.ja')
+        },
+    },
+    {
+        code: 'ko',
+        flagEmoji: '🇰🇷',
+        nativeName: '한국어',
+        get label() {
+            return t('language.ko')
+        },
+    },
+    {
+        code: 'de',
+        flagEmoji: '🇩🇪',
+        nativeName: 'Deutsch',
+        get label() {
+            return t('language.de')
+        },
+    },
+    {
+        code: 'fr',
+        flagEmoji: '🇫🇷',
+        nativeName: 'Français',
+        get label() {
+            return t('language.fr')
+        },
+    },
+    {
+        code: 'es',
+        flagEmoji: '🇪🇸',
+        nativeName: 'Español',
+        get label() {
+            return t('language.es')
+        },
+    },
+    {
+        code: 'ru',
+        flagEmoji: '🇷🇺',
+        nativeName: 'Русский',
+        get label() {
+            return t('language.ru')
+        },
+    },
+    {
+        code: 'it',
+        flagEmoji: '🇮🇹',
+        nativeName: 'Italiano',
+        get label() {
+            return t('language.it')
+        },
+    },
 ]
 
 export const sourceLanguageOptions: readonly SourceLanguageOption[] = [
-    { code: 'auto', flag: null, shortLabel: t('language.autoShort'), label: t('language.auto') },
+    {
+        code: 'auto',
+        flag: null,
+        get shortLabel() {
+            return t('language.autoShort')
+        },
+        get label() {
+            return t('language.auto')
+        },
+    },
     ...languageOptions.map((option) => ({
         code: option.code,
         flag: option.code as FlagCode,
         shortLabel: option.code.toUpperCase(),
-        label: option.label,
+        get label() {
+            return option.label
+        },
     })),
 ]
 
 export const targetLanguageOptions: readonly TargetLanguageOption[] = [
     {
-        value: t('common.simplifiedChinese'),
+        value: '简体中文',
         flag: 'cn',
-        shortLabel: t('language.zhShort'),
-        label: t('common.simplifiedChinese'),
+        get shortLabel() {
+            return t('language.zhShort')
+        },
+        get label() {
+            return t('common.simplifiedChinese')
+        },
     },
     {
-        value: t('language.zhTW'),
+        value: '繁体中文',
         flag: 'cn',
-        shortLabel: t('language.zhTWShort'),
-        label: t('language.zhTW'),
+        get shortLabel() {
+            return t('language.zhTWShort')
+        },
+        get label() {
+            return t('language.zhTW')
+        },
     },
-    { value: 'English', flag: 'en', shortLabel: 'EN', label: t('language.en') },
-    { value: '日本語', flag: 'ja', shortLabel: 'JA', label: t('language.ja') },
-    { value: '한국어', flag: 'ko', shortLabel: 'KO', label: t('language.ko') },
-    { value: 'Deutsch', flag: 'de', shortLabel: 'DE', label: t('language.de') },
-    { value: 'Français', flag: 'fr', shortLabel: 'FR', label: t('language.fr') },
-    { value: 'Español', flag: 'es', shortLabel: 'ES', label: t('language.es') },
+    {
+        value: 'English',
+        flag: 'en',
+        shortLabel: 'EN',
+        get label() {
+            return t('language.en')
+        },
+    },
+    {
+        value: '日本語',
+        flag: 'ja',
+        shortLabel: 'JA',
+        get label() {
+            return t('language.ja')
+        },
+    },
+    {
+        value: '한국어',
+        flag: 'ko',
+        shortLabel: 'KO',
+        get label() {
+            return t('language.ko')
+        },
+    },
+    {
+        value: 'Deutsch',
+        flag: 'de',
+        shortLabel: 'DE',
+        get label() {
+            return t('language.de')
+        },
+    },
+    {
+        value: 'Français',
+        flag: 'fr',
+        shortLabel: 'FR',
+        get label() {
+            return t('language.fr')
+        },
+    },
+    {
+        value: 'Español',
+        flag: 'es',
+        shortLabel: 'ES',
+        get label() {
+            return t('language.es')
+        },
+    },
 ]
 
 export function languageInfo(code: CollectionLanguage): LanguageOption {

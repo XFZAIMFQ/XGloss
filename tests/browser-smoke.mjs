@@ -131,6 +131,7 @@ try {
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
     const id = new URL(worker.url()).host
     const options = await context.newPage()
+    await worker.evaluate(() => chrome.storage.local.set({ preferences: { language: 'zh-CN' } }))
     await options.goto(`chrome-extension://${id}/options.html`)
     await options.getByRole('button', { name: '使用 DeepSeek 预设' }).click()
     assert.equal(
@@ -1116,6 +1117,119 @@ try {
         () => document.querySelector('.document-title')?.textContent === 'sample.pdf',
     )
     await reader.locator('.textLayer span').first().waitFor()
+    await library.goto(`chrome-extension://${id}/library.html#pdf`)
+    await library.locator('.pdf-row').getByText('sample.pdf').waitFor()
+    await library.getByRole('button', { name: '置顶', exact: true }).click()
+    await library.getByRole('button', { name: '取消置顶', exact: true }).waitFor()
+    const snapshotRequest = () =>
+        chrome.runtime.sendMessage({
+            channel: 'xgloss',
+            operation: 'snapshot',
+            input: { credentials: false, cache: false },
+            requestId: crypto.randomUUID(),
+        })
+    assert.equal((await library.evaluate(snapshotRequest)).ok, false)
+    const saved = await options.evaluate(snapshotRequest)
+    assert.equal(saved.ok, true, saved.error)
+    assert.ok(saved.value.history.some((h) => h.pinned && h.title === 'sample.pdf'))
+    assert.ok(saved.value.settings.translationProviders.providers.every((p) => !p.apiKey))
+    assert.equal(await library.locator('.pdf-library input[type=file]').isVisible(), false)
+    async function verifyLaunch(action, title) {
+        const next = context.waitForEvent('page')
+        await action()
+        const opened = await next
+        await opened.locator('.textLayer span').first().waitFor()
+        assert.equal((await opened.locator('.document-title').textContent()).trim(), title)
+        assert.ok(library.url().endsWith('library.html#pdf'))
+        await opened.close()
+    }
+    await library.getByPlaceholder('在线 PDF 链接').fill(origin + '/sample.pdf')
+    await verifyLaunch(() => library.getByRole('button', { name: '打开链接' }).click(), 'sample.pdf')
+    await verifyLaunch(
+        () =>
+            library.evaluate((base64) => {
+                const transfer = new DataTransfer()
+                transfer.items.add(
+                    new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], 'drop.pdf', {
+                        type: 'application/pdf',
+                    }),
+                )
+                for (const type of ['dragover', 'drop']) {
+                    document.body.dispatchEvent(
+                        new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true }),
+                    )
+                }
+            }, pdf.toString('base64')),
+        'drop.pdf',
+    )
+    await library.addInitScript(() => {
+        window.showOpenFilePicker = undefined
+    })
+    await library.reload()
+    const chooser = library.waitForEvent('filechooser')
+    await library.getByRole('button', { name: '打开 PDF', exact: true }).click()
+    const dialog = await chooser
+    await verifyLaunch(
+        () => dialog.setFiles({ name: 'picked.pdf', mimeType: 'application/pdf', buffer: pdf }),
+        'picked.pdf',
+    )
+    await settingsNav.getByRole('button', { name: '通用与词卡' }).click()
+    await options.getByRole('combobox', { name: '界面语言' }).click()
+    await options.getByRole('option', { name: 'English' }).click()
+    await library.getByText('Recent PDFs', { exact: true }).waitFor()
+    await options.getByRole('button', { name: 'Dark', exact: true }).click()
+    await library.waitForFunction(
+        () => document.documentElement.dataset.xgTheme === 'dark' && document.documentElement.lang === 'en',
+    )
+    await options.getByRole('button', { name: 'Data management' }).click()
+    const download = options.waitForEvent('download')
+    await options.getByRole('button', { name: 'Export backup' }).click()
+    const backup = await download
+    assert.match(backup.suggestedFilename(), /\.xgloss$/)
+    assert.equal(await options.locator('.backup input[type=file]').isVisible(), false)
+    const restorePicker = options.waitForEvent('filechooser')
+    await options.getByRole('button', { name: 'Choose a .xgloss file' }).click()
+    await (await restorePicker).setFiles(await backup.path())
+    await options.getByRole('button', { name: 'Preview backup' }).click()
+    await options.getByText(/Merge, keeping/).waitFor()
+    options.once('dialog', (dialog) => dialog.accept())
+    await options.getByRole('button', { name: 'Restore backup' }).click()
+    await options.getByText(/Restore complete/).waitFor()
+    library.once('dialog', (dialog) => dialog.accept())
+    await library.getByRole('button', { name: 'Clear history' }).click()
+    await library.locator('.pdf-row').waitFor({ state: 'detached' })
+    const cleared = await options.evaluate(snapshotRequest)
+    assert.equal(cleared.value.history.length, 0)
+    assert.ok(cleared.value.progress.length > 0)
+    // Use a genuine file handle from the isolated profile in place of the OS picker.
+    const local = await context.newPage()
+    await local.addInitScript(() => {
+        window.showOpenFilePicker = async () => [
+            await (await navigator.storage.getDirectory()).getFileHandle('saved.pdf'),
+        ]
+    })
+    await local.goto(`chrome-extension://${id}/reader.html`)
+    await local.evaluate(async (base64) => {
+        const handle = await (
+            await navigator.storage.getDirectory()
+        ).getFileHandle('saved.pdf', { create: true })
+        const writer = await handle.createWritable()
+        await writer.write(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)))
+        await writer.close()
+    }, pdf.toString('base64'))
+    await local.locator('.reader-open').first().click()
+    await local.locator('.textLayer span').first().waitFor()
+    await local.waitForFunction(async () => {
+        const result = await chrome.runtime.sendMessage({
+            channel: 'xgloss',
+            operation: 'pdfHistory',
+            requestId: crypto.randomUUID(),
+        })
+        return result.value?.[0]?.cover
+    })
+    await local.reload()
+    await local.locator('.textLayer span').first().waitFor()
+    assert.equal((await local.locator('.document-title').textContent()).trim(), 'saved.pdf')
     assert.deepEqual(errors, [])
     console.log(
         JSON.stringify(

@@ -1,4 +1,3 @@
-import { t } from './src/i18n'
 import { defineConfig } from 'wxt'
 import { pdfTextWorker } from './scripts/pdf-text-worker'
 
@@ -12,7 +11,8 @@ export default defineConfig({
     },
     manifest: {
         name: 'XGloss',
-        description: t('extension.description'),
+        description: '__MSG_description__',
+        default_locale: 'en',
         icons: {
             16: 'icon/16.png',
             32: 'icon/32.png',

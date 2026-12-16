@@ -18,6 +18,13 @@
     display: none;
 }
 .pdf-reader.reader-light {
+    color-scheme: light;
+    --ink: #1c2945;
+    --muted: #716f83;
+    --line: #e9e8ef;
+    --surface: #fff;
+    --soft: #edecf1;
+    --lime: #9bc30d;
     --reader-bg: #e8eaf0;
     --reader-bar: #fff;
     --reader-side: #fafbfd;

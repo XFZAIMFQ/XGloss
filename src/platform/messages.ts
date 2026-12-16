@@ -31,7 +31,17 @@ import type {
     WordbookProfileSummary,
 } from '../domain/models'
 
+import type { Preferences, RecentPdf, Workspace } from '../domain/workspace'
 export interface Operations {
+    preferences: { input: undefined; output: Preferences }
+    savePreferences: { input: Partial<Preferences>; output: Preferences }
+    snapshot: { input: { credentials: boolean; cache: boolean }; output: Workspace }
+    restore: { input: { data: Workspace; replace: boolean }; output: null }
+    pdfHistory: { input: undefined; output: (RecentPdf & { page: number })[] }
+    rememberPdf: { input: RecentPdf; output: null }
+    pdfCover: { input: { id: string; cover: string }; output: null }
+    pdfView: { input: { id: string; view: RecentPdf['view'] }; output: null }
+    editHistory: { input: { action: 'clear' | 'remove' | 'pin'; id?: string }; output: null }
     words: { input: undefined; output: Word[] }
     saveWord: {
         input: WordRating & {

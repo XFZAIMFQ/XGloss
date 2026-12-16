@@ -20,10 +20,13 @@ import { completionEndpoint, deepSeekPreset } from '../../services/openai-transl
 import { googleApiOrigin } from '../../services/google-drive-sync'
 import { wordbookOrigin } from '../../services/wordbook-sync'
 import { request } from '../../platform/messages'
+import BackupPanel from './BackupPanel.vue'
+import PreferencesPanel from './PreferencesPanel.vue'
 import AppShell from '../../components/AppShell.vue'
 import ShadcnSelect, { type SelectOption } from '../../components/ShadcnSelect.vue'
 import {
     BookMarked,
+    HardDrive,
     Check,
     Cloud,
     Copy,
@@ -67,21 +70,51 @@ const savingScope = ref(false)
 const savingTarget = ref(false)
 const modeStatus = ref('')
 const definitionModeOptions: readonly SelectOption[] = [
-    { value: 'simple', label: t('settings.simple') },
-    { value: 'detailed', label: t('settings.detailed') },
+    {
+        value: 'simple',
+        get label() {
+            return t('settings.simple')
+        },
+    },
+    {
+        value: 'detailed',
+        get label() {
+            return t('settings.detailed')
+        },
+    },
 ]
 const webScopeOptions: readonly SelectOption[] = [
-    { value: 'main', label: t('settings.webScopeMain') },
-    { value: 'full', label: t('settings.webScopeFull') },
+    {
+        value: 'main',
+        get label() {
+            return t('settings.webScopeMain')
+        },
+    },
+    {
+        value: 'full',
+        get label() {
+            return t('settings.webScopeFull')
+        },
+    },
 ]
 const wordbookTypeOptions: readonly SelectOption[] = [
-    { value: 'eudic', label: t('wordbook.eudic') },
-    { value: 'maimemo', label: t('wordbook.maimemo') },
+    {
+        value: 'eudic',
+        get label() {
+            return t('wordbook.eudic')
+        },
+    },
+    {
+        value: 'maimemo',
+        get label() {
+            return t('wordbook.maimemo')
+        },
+    },
 ]
 const providers = computed(() => state.value.providers)
 
-type SettingsSection = 'providers' | 'wordbooks' | 'sync' | 'general'
-const validSections: readonly SettingsSection[] = ['providers', 'wordbooks', 'sync', 'general']
+type SettingsSection = 'providers' | 'wordbooks' | 'sync' | 'general' | 'data'
+const validSections: readonly SettingsSection[] = ['providers', 'wordbooks', 'sync', 'general', 'data']
 const activeSection = ref<SettingsSection>('providers')
 
 function syncSectionFromHash() {
@@ -537,7 +570,10 @@ function formatSyncTime(timestamp: number): string {
 <template>
     <AppShell active="settings">
         <template #header>
-            <h1>{{ t('common.settings') }}</h1>
+            <div class="header-title-group">
+                <h1>{{ t('common.settings') }}</h1>
+                <small class="muted">XGloss {{ browser.runtime.getManifest().version }}</small>
+            </div>
             <span class="header-hint-badge">{{ t('settings.localCredentialsHint') }}</span>
         </template>
         <div class="page-heading">
@@ -595,6 +631,17 @@ function formatSyncTime(timestamp: number): string {
                     <span class="settings-subnav-label">
                         <Check :size="15" />
                         {{ t('settings.navGeneral') }}
+                    </span>
+                </button>
+                <button
+                    class="settings-subnav-item"
+                    :class="{ active: activeSection === 'data' }"
+                    :aria-current="activeSection === 'data' ? 'page' : undefined"
+                    @click="selectSection('data')"
+                >
+                    <span class="settings-subnav-label">
+                        <HardDrive :size="15" />
+                        {{ t('backup.nav') }}
                     </span>
                 </button>
             </nav>
@@ -854,7 +901,9 @@ function formatSyncTime(timestamp: number): string {
                     <p v-if="googleError" role="alert" class="error">{{ googleError }}</p>
                 </section>
 
+                <BackupPanel v-else-if="activeSection === 'data'" />
                 <section v-else class="settings-pane-section">
+                    <PreferencesPanel />
                     <div class="settings-pane-header">
                         <div>
                             <h2>{{ t('settings.cardDisplay') }}</h2>

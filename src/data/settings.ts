@@ -377,7 +377,10 @@ export async function clearGoogleSyncAuth(): Promise<GoogleSyncConfig> {
 
 export async function loadWordbookProfiles(): Promise<WordbookProfile[]> {
     const stored = await browser.storage.local.get('wordbookProfiles')
-    const parsed = z.array(wordbookProfileSchema).max(50).safeParse(stored.wordbookProfiles)
+    const parsed = z
+        .array(wordbookProfileSchema.extend({ token: z.string().max(4000) }))
+        .max(50)
+        .safeParse(stored.wordbookProfiles)
     return parsed.success ? parsed.data : []
 }
 

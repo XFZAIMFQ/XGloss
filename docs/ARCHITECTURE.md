@@ -22,7 +22,7 @@ public/               Bundled icons and third-party licenses
 
 Both the web content script and the PDF reader extract tokens from raw text and compute word frequencies and reading coverage against the same vocabulary state. Encounter locations retain source metadata, and vocabulary states are shared globally by normalized term key.
 
-All persistent mutations pass through the background handler (`src/services/background-handler.ts`). Extension-origin IndexedDB transactions (schema v3, adding the `collections` store) atomically update `words`, `encounters`, and `activities`. UI surfaces update after receiving confirmed responses, and background broadcasts (`vocabularyChanged`, `siteReadingChanged`, `spotlightChanged`, `candidateRecallChanged`, `selectionTriggerChanged`, `translationLanguagesChanged`, `activeCollectionChanged`) keep open PDF pages, web tabs, and extension pages synchronized.
+All persistent mutations pass through the background handler (`src/services/background-handler.ts`). Extension-origin IndexedDB transactions (schema v4 with separate PDF history and file handle stores) atomically update `words`, `encounters`, and `activities`. UI surfaces update after receiving confirmed responses, and background broadcasts (`vocabularyChanged`, `siteReadingChanged`, `spotlightChanged`, `candidateRecallChanged`, `selectionTriggerChanged`, `translationLanguagesChanged`, `activeCollectionChanged`) keep open PDF pages, web tabs, and extension pages synchronized.
 
 Vocabulary supports `learning` grades `1-4` (legacy ungraded records read as level `1`), `known`, and `ignored`. Reading coverage is computed from `known` token occurrences divided by non-ignored valid tokens. Words can be organized into multi-language `VocabularyCollection` records across 8 languages (`en`, `ja`, `ko`, `de`, `fr`, `es`, `ru`, `it`). Newly rated words default to the stored `activeCollectionId` (falling back to the top sorted collection), while re-rating an existing word preserves its current collection unless explicitly reassigned.
 
@@ -59,6 +59,14 @@ Web scanning partitions initial discovery and incremental DOM mutations by time 
 PDF.js parses documents in a dedicated worker and manages single/two-page and continuous/paginated layouts with visible-page rendering queues. The main canvas budget is 8,388,608 pixels (32 MiB of RGBA data). Larger pages can use PDF.js detail canvases. Nearby rendered text layers share a 5,000-range highlight budget. Background page statistics scan incrementally and preserve last-read progress and bookmarks per PDF fingerprint. Large files remain subject to per-page vector/text complexity, decoding time, and overall file size.
 
 The WXT public-assets hook builds the PDF worker from the pinned pdfjs-dist source. `scripts/pdf-text-worker.ts` uses PDF.js's separate whitespace path for horizontal Latin text in the viewer's marked, unnormalized text stream. It bounds extra word breaks at 2,000 per extraction call. The reader uses the resulting text nodes for native selection, copying and Spotlight. Plain `getTextContent()` for vocabulary analysis is unchanged. When upgrading PDF.js, review the worker anchor, TextLayerBuilder stream flags and CSS transforms together and rerun the browser fixture with explicit PDF word spacing.
+
+## Preferences, recent PDFs and portable backups
+
+The worker owns settings and IndexedDB. Extension pages and the injected shadow host read appearance preferences via typed runtime messages. Each context follows its own system color scheme when requested. The reader can override the global theme. Chrome uses native `_locales` catalogs for the extension description.
+
+The PDF library records up to 50 documents by fingerprint. File handles travel through a reader-only service worker MessageChannel using structured cloning. The worker keeps handles out of normal JSON responses. Clearing recent documents deletes associated handles and preserves reading progress and bookmarks.
+
+Only Options can request or restore workspace snapshots. Portable backups use a ZIP of bounded JSON entries, optionally enclosed in an XG01 envelope with a 16-byte salt, 12-byte IV and AES-256-GCM payload. PBKDF2-SHA256 uses 600,000 iterations. Secrets require encryption. The worker validates the snapshot, excludes concurrent requests during restore and uses a single IndexedDB transaction for document and vocabulary stores. It attempts to restore previous settings if a write fails. Chrome storage and IndexedDB do not share a transaction, so interruption between writes may require the safety backup.
 
 ## Current Scope
 

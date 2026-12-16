@@ -1,3 +1,4 @@
+import type { RecentPdf } from '../domain/workspace'
 import { openDB, type DBSchema } from 'idb'
 import type {
     Encounter,
@@ -10,6 +11,8 @@ import type {
 } from '../domain/models'
 
 interface XGlossDatabase extends DBSchema {
+    history: { key: string; value: RecentPdf }
+    handles: { key: string; value: FileSystemFileHandle }
     words: { key: string; value: Word }
     collections: { key: string; value: VocabularyCollection }
     encounters: { key: string; value: Encounter; indexes: { wordKey: string; wordDate: [string, number] } }
@@ -22,7 +25,7 @@ interface XGlossDatabase extends DBSchema {
     progress: { key: string; value: ReadingProgress }
 }
 
-export const database = openDB<XGlossDatabase>('xgloss', 3, {
+export const database = openDB<XGlossDatabase>('xgloss', 4, {
     upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion < 1) {
             db.createObjectStore('words', { keyPath: 'key' })
@@ -38,6 +41,10 @@ export const database = openDB<XGlossDatabase>('xgloss', 3, {
                 'documentId',
                 'documentId',
             )
+        }
+        if (oldVersion < 4) {
+            db.createObjectStore('history', { keyPath: 'id' })
+            db.createObjectStore('handles')
         }
         if (oldVersion < 3) {
             db.createObjectStore('collections', { keyPath: 'id' })

@@ -6,19 +6,49 @@ import { BookOpen, GraduationCap, ChartNoAxesCombined, FileText, Settings2, Hard
 defineProps<{ active: string; known?: number }>()
 
 const primaryLinks = [
-    { id: 'library', href: 'library.html', label: t('common.library'), icon: BookOpen },
-    { id: 'review', href: 'library.html#review', label: t('common.review'), icon: GraduationCap },
+    {
+        id: 'library',
+        href: 'library.html',
+        get label() {
+            return t('common.library')
+        },
+        icon: BookOpen,
+    },
+    {
+        id: 'review',
+        href: 'library.html#review',
+        get label() {
+            return t('common.review')
+        },
+        icon: GraduationCap,
+    },
     {
         id: 'statistics',
         href: 'library.html#statistics',
-        label: t('common.statistics'),
+        get label() {
+            return t('common.statistics')
+        },
         icon: ChartNoAxesCombined,
     },
 ]
 
 const secondaryLinks = [
-    { id: 'pdf', href: 'reader.html', label: t('common.pdf'), icon: FileText },
-    { id: 'settings', href: 'options.html', label: t('common.settings'), icon: Settings2 },
+    {
+        id: 'pdf',
+        href: 'library.html#pdf',
+        get label() {
+            return t('common.pdf')
+        },
+        icon: FileText,
+    },
+    {
+        id: 'settings',
+        href: 'options.html#general',
+        get label() {
+            return t('common.settings')
+        },
+        icon: Settings2,
+    },
 ]
 </script>
 

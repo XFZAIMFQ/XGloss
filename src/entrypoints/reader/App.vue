@@ -3,6 +3,9 @@ import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { browser } from 'wxt/browser'
 import { PdfSession, type PdfOutlineEntry } from '../../features/pdf/pdf-session'
+import { appearance, darkSystem } from '../../platform/appearance'
+import { receiveDocument } from '../../features/pdf/launch'
+import { pickPdf, selectPdf, fileLink, type LocalPdf } from '../../features/pdf/file-access'
 import { normalizeWord } from '../../domain/vocabulary'
 import { selectionAnchor } from '../../features/reading/selection-anchor'
 import { pdfSelectionContext } from '../../features/reading/selection-context'
@@ -28,12 +31,25 @@ const container = ref<HTMLDivElement>()
 const pages = ref<HTMLDivElement>()
 const page = ref(1)
 const fileInput = ref<HTMLInputElement>()
-const light = ref(false)
+const light = computed({
+    get() {
+        const p = appearance.value
+        const theme = p.readerTheme === 'auto' ? p.theme : p.readerTheme
+        return theme === 'auto' ? !darkSystem.value : theme === 'light'
+    },
+    set(value: boolean) {
+        void request('savePreferences', { readerTheme: value ? 'light' : 'dark' }).catch((reason) => {
+            error.value = errorMessage(reason)
+        })
+    },
+})
 const zoom = ref(1)
 const rotation = ref(0)
 const pageCount = ref(0)
 const scale = ref('page-fit')
-const spread = ref(window.innerWidth >= 1200)
+const defaultSpread = () =>
+    appearance.value.layout === 'auto' ? window.innerWidth >= 1200 : appearance.value.layout === 'double'
+const spread = ref(defaultSpread())
 const continuous = ref(true)
 const title = ref(t('common.pdf'))
 const documentId = ref('')
@@ -47,9 +63,27 @@ const narrowScreen = window.matchMedia('(max-width: 799px)')
 const sidebarOpen = ref(!narrowScreen.matches)
 const sidebar = ref<'outline' | 'bookmarks' | 'preview'>('outline')
 const tabs = [
-    { id: 'outline', icon: ListTree, title: t('pdf.outline') },
-    { id: 'preview', icon: LayoutGrid, title: t('pdf.preview') },
-    { id: 'bookmarks', icon: Bookmark, title: t('pdf.bookmarks') },
+    {
+        id: 'outline',
+        icon: ListTree,
+        get title() {
+            return t('pdf.outline')
+        },
+    },
+    {
+        id: 'preview',
+        icon: LayoutGrid,
+        get title() {
+            return t('pdf.preview')
+        },
+    },
+    {
+        id: 'bookmarks',
+        icon: Bookmark,
+        get title() {
+            return t('pdf.bookmarks')
+        },
+    },
 ] as const
 const outline = ref<PdfOutlineEntry[]>()
 const outlineLoading = ref(false)
@@ -120,7 +154,9 @@ function pageChanged(next: number) {
     progressTimer = setTimeout(flushProgress, 150)
 }
 
-async function open(data: Uint8Array, name: string, source: string) {
+async function open(data: Uint8Array, name: string, source: string, handle?: LocalPdf) {
+    coverController?.abort()
+    pendingFile.value = undefined
     const reader = session
     if (!reader) return
     const current = ++opening
@@ -146,15 +182,31 @@ async function open(data: Uint8Array, name: string, source: string) {
         title.value = name
         sourceUrl.value = source
         documentId.value = id
-        const [progress, saved] = await Promise.allSettled([
+        const [progress, saved, history] = await Promise.allSettled([
             request('getProgress', id),
             request('bookmarks', id),
+            appearance.value.remember ? request('pdfHistory') : Promise.resolve([]),
         ])
         if (current !== opening) return
         if (progress.status === 'rejected') error.value = errorMessage(progress.reason)
         if (saved.status === 'rejected') error.value = errorMessage(saved.reason)
         else bookmarks.value = saved.value
-        const restored = progress.status === 'fulfilled' ? (progress.value?.page ?? 1) : 1
+        const previous =
+            appearance.value.resume && history.status === 'fulfilled'
+                ? history.value.find((row) => row.id === id)?.view
+                : undefined
+        if (previous) {
+            spread.value = previous.spread
+            continuous.value = previous.continuous
+            sidebarOpen.value = previous.sidebarOpen && !narrowScreen.matches
+            scale.value = previous.scale
+        } else if (documentId.value && opening > 1) {
+            spread.value = defaultSpread()
+            continuous.value = true
+            scale.value = 'page-fit'
+        }
+        const restored =
+            appearance.value.resume && progress.status === 'fulfilled' ? (progress.value?.page ?? 1) : 1
         pageCount.value = document.numPages
         pageChanged(Math.min(restored, document.numPages))
         await nextTick()
@@ -162,6 +214,8 @@ async function open(data: Uint8Array, name: string, source: string) {
         await reader.show(page.value, scale.value, { spread: spread.value, continuous: continuous.value })
         if (current !== opening) return
         ready.value = true
+        historyReplace(id)
+        if (appearance.value.remember) void remember(reader, id, name, source, document.numPages, handle)
         pageChanged(page.value)
         reader.highlight(words.value ?? [], highlighting.value)
         void reader
@@ -189,18 +243,135 @@ async function open(data: Uint8Array, name: string, source: string) {
     }
 }
 
+function historyReplace(id: string) {
+    const path = location.pathname + (appearance.value.remember ? '?recent=' + encodeURIComponent(id) : '')
+    window.history.replaceState(null, '', path)
+}
+const pendingFile = shallowRef<LocalPdf>()
+const view = () => ({
+    spread: spread.value,
+    continuous: continuous.value,
+    sidebarOpen: sidebarOpen.value,
+    scale: scale.value,
+})
+let coverController: AbortController | undefined
+async function remember(
+    reader: PdfSession,
+    id: string,
+    name: string,
+    source: string,
+    pages: number,
+    file?: LocalPdf,
+) {
+    const address = source ? new URL(source) : null
+    const safe =
+        address && !address.search && !address.hash && !address.username && !address.password
+            ? address.href
+            : ''
+    const row = {
+        id,
+        title: name.slice(0, 1000),
+        online: !!source,
+        url: safe,
+        pages,
+        pinned: false,
+        updatedAt: Date.now(),
+        view: view(),
+    }
+    const controller = (coverController = new AbortController())
+    try {
+        await request('rememberPdf', row)
+        if (controller.signal.aborted) return
+        if (file && !(await fileLink(id, file))) error.value = t('recent.lost')
+        if (controller.signal.aborted) return
+        const canvas = document.createElement('canvas')
+        try {
+            await reader.drawThumbnail(1, canvas, 0, controller.signal)
+            const cover = canvas.toDataURL('image/jpeg', 0.56)
+            if (cover.length <= 30000 && !controller.signal.aborted) await request('pdfCover', { id, cover })
+        } finally {
+            canvas.width = canvas.height = 0
+        }
+    } catch {
+        if (!controller.signal.aborted) error.value = t('recent.lost')
+    }
+}
+async function openLocal(handle: LocalPdf, authorize = false) {
+    try {
+        if (authorize && (await handle.requestPermission()) !== 'granted') {
+            error.value = t('recent.link')
+            return
+        }
+        pendingFile.value = undefined
+        const file = await handle.getFile()
+        await open(new Uint8Array(await file.arrayBuffer()), file.name, '', handle)
+    } catch {
+        error.value = t('recent.link')
+    }
+}
+async function chooseFile() {
+    if (!pickPdf || !appearance.value.remember) {
+        fileInput.value?.click()
+        return
+    }
+    try {
+        const [file] = await selectPdf()
+        if (file) await openLocal(file)
+    } catch (e) {
+        if (!(e instanceof DOMException && e.name === 'AbortError')) fileInput.value?.click()
+    }
+}
+async function resumeRecent(id: string | null) {
+    try {
+        const rows = await request('pdfHistory')
+        const row = id
+            ? rows.find((entry) => entry.id === id)
+            : rows.sort((a, b) => b.updatedAt - a.updatedAt)[0]
+        if (!row) {
+            if (id) error.value = t('recent.link')
+            return
+        }
+        if (row.online && row.url) {
+            url.value = row.url
+            if (await browser.permissions.contains({ origins: [new URL(row.url).origin + '/*'] }))
+                await openUrl(true)
+            else error.value = t('pdf.permissionRequired')
+            return
+        }
+        if (!row.online) {
+            const handle = await fileLink(row.id)
+            if (handle && handle !== true) {
+                if ((await handle.queryPermission()) === 'granted') await openLocal(handle)
+                else pendingFile.value = handle
+                return
+            }
+        }
+        error.value = t('recent.link')
+    } catch {
+        error.value = t('recent.link')
+    }
+}
+watch([spread, continuous, sidebarOpen, scale], () => {
+    if (ready.value && appearance.value.remember)
+        void request('pdfView', { id: documentId.value, view: view() }).catch(() => {
+            error.value = t('recent.lost')
+        })
+})
 async function fileChanged(event: Event) {
     const input = event.target as HTMLInputElement
     const file = input.files?.[0]
-    if (!file || loading.value) return
+    input.value = ''
+    if (file) await openFile(file)
+}
+async function openFile(file: File, handle?: LocalPdf) {
+    if (loading.value) return
     loading.value = true
     try {
-        await open(new Uint8Array(await file.arrayBuffer()), file.name, '')
+        await open(new Uint8Array(await file.arrayBuffer()), file.name, '', handle)
     } catch (reason) {
         error.value = errorMessage(reason)
     } finally {
         loading.value = false
-        input.value = ''
     }
 }
 
@@ -392,6 +563,7 @@ function onPanelDragStart() {
     if (anchor.value instanceof HTMLElement) closeWordCard()
 }
 
+let stopTransfer: (() => void) | undefined
 onMounted(() => {
     if (container.value && pages.value) {
         session = new PdfSession(container.value, pages.value, pageChanged, (value) => {
@@ -407,6 +579,28 @@ onMounted(() => {
     })
     window.addEventListener('pagehide', flushProgress)
     narrowScreen.addEventListener('change', closeNarrowSidebar)
+    const query = new URLSearchParams(location.search)
+    const token = query.get('launch')
+    if (token) {
+        loading.value = true
+        stopTransfer = receiveDocument(
+            token,
+            (source) => {
+                loading.value = false
+                if ('file' in source) void openFile(source.file, source.handle)
+                else {
+                    url.value = source.url
+                    void openUrl(true)
+                }
+            },
+            () => {
+                loading.value = false
+                error.value = t('recent.retry')
+            },
+        )
+        return
+    }
+    if (!url.value && (query.has('recent') || query.has('resume'))) void resumeRecent(query.get('recent'))
     const parsed = URL.canParse(url.value) ? new URL(url.value) : null
     if (parsed && ['http:', 'https:'].includes(parsed.protocol)) {
         void browser.permissions
@@ -418,6 +612,8 @@ onMounted(() => {
     }
 })
 onBeforeUnmount(() => {
+    stopTransfer?.()
+    coverController?.abort()
     opening++
     selecting++
     refreshing++
@@ -460,7 +656,7 @@ onBeforeUnmount(() => {
             :saving="bookmarkSaving"
             :spotlight="highlighting"
             :set-spotlight="setSpotlight"
-            @file="fileInput?.click()"
+            @file="chooseFile()"
             @link="openUrl()"
             @bookmark="toggleBookmark"
             @jump="turn"
@@ -474,8 +670,11 @@ onBeforeUnmount(() => {
         </div>
         <div v-if="!pageCount" class="reader-welcome reader-controls">
             <h1>{{ t('pdf.emptyTitle') }}</h1>
+            <button v-if="pendingFile" class="reader-open" @click="openLocal(pendingFile, true)">
+                {{ t('recent.grant') }}
+            </button>
             <p>{{ t('pdf.emptyHint') }}</p>
-            <button class="reader-open" :disabled="loading" @click="fileInput?.click()">
+            <button class="reader-open" :disabled="loading" @click="chooseFile()">
                 <FolderOpen />
                 {{ loading ? t('pdf.opening') : t('pdf.openFile') }}
             </button>

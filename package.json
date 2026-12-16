@@ -3,7 +3,7 @@
     "description": "Local-first vocabulary learning for the web",
     "license": "MIT",
     "private": true,
-    "version": "1.0.0",
+    "version": "1.1.0",
     "type": "module",
     "engines": {
         "node": ">=24"
@@ -24,6 +24,7 @@
     "dependencies": {
         "@fontsource/nunito": "^5.3.0",
         "@lucide/vue": "^1.74.0",
+        "fflate": "0.8.4",
         "idb": "^8.0.3",
         "pdfjs-dist": "6.5.438",
         "vue": "3.5.45",

@@ -43,13 +43,38 @@ const updating = ref(false)
 const savingPrefs = ref(false)
 
 const triggerOptions: readonly { value: SelectionTrigger; label: string }[] = [
-    { value: 'auto', label: t('popup.triggerAuto') },
-    { value: 'icon', label: t('popup.triggerIcon') },
-    { value: 'off', label: t('popup.triggerOff') },
+    {
+        value: 'auto',
+        get label() {
+            return t('popup.triggerAuto')
+        },
+    },
+    {
+        value: 'icon',
+        get label() {
+            return t('popup.triggerIcon')
+        },
+    },
+    {
+        value: 'off',
+        get label() {
+            return t('popup.triggerOff')
+        },
+    },
 ]
 const scopeOptions: readonly { value: WebAnalysisScope; label: string }[] = [
-    { value: 'main', label: t('popup.scopeMain') },
-    { value: 'full', label: t('popup.scopeFull') },
+    {
+        value: 'main',
+        get label() {
+            return t('popup.scopeMain')
+        },
+    },
+    {
+        value: 'full',
+        get label() {
+            return t('popup.scopeFull')
+        },
+    },
 ]
 
 const collectionSelectOptions = computed<SelectOption[]>(() => {
@@ -68,7 +93,9 @@ const collectionSelectOptions = computed<SelectOption[]>(() => {
 
 const sourceSelectOptions: readonly SelectOption[] = sourceLanguageOptions.map((option) => ({
     value: option.code,
-    label: option.label,
+    get label() {
+        return option.label
+    },
     flag: option.flag,
 }))
 
@@ -440,8 +467,8 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 .popup {
     width: 364px;
     max-width: 100%;
-    background: #ffffff;
-    color: #09090b;
+    background: var(--surface);
+    color: var(--ink);
     font-size: 13px;
     line-height: 1.4;
     display: flex;
@@ -450,7 +477,7 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 
 .popup-header {
     padding: 14px 16px 12px;
-    border-bottom: 1px solid #f4f4f5;
+    border-bottom: 1px solid light-dark(#f4f4f5, #303239);
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
@@ -472,7 +499,7 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 .brand-title {
     font-size: 15px;
     font-weight: 700;
-    color: #09090b;
+    color: var(--ink);
     line-height: 1.2;
     letter-spacing: -0.015em;
 }
@@ -480,7 +507,7 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 .popup-caption {
     margin: 4px 0 0;
     font-size: 11px;
-    color: #71717a;
+    color: light-dark(#71717a, #afb3c2);
     line-height: 1.4;
 }
 
@@ -489,17 +516,17 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
     height: 28px;
     padding: 0;
     border-radius: 6px;
-    border: 1px solid #e4e4e7;
-    background: #ffffff;
-    color: #52525b;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: light-dark(#52525b, #d7dae1);
     flex-shrink: 0;
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
 }
 
 .settings-button:hover {
-    background: #f4f4f5;
-    border-color: #d4d4d8;
-    color: #09090b;
+    background: light-dark(#f4f4f5, #303239);
+    border-color: light-dark(#d4d4d8, #4b4f5e);
+    color: var(--ink);
 }
 
 .popup-body {
@@ -520,48 +547,48 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 
 .toggle-card {
     padding: 11px 12px;
-    border: 1px solid #d4d4d8;
-    background: #ffffff;
+    border: 1px solid light-dark(#d4d4d8, #4b4f5e);
+    background: var(--surface);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
 }
 
 .toggle-card:hover {
-    background: #ffffff;
+    background: var(--surface);
     border-color: #a1a1aa;
 }
 
 .toggle-card.is-off {
-    background: #fafafa;
-    border-color: #e4e4e7;
+    background: light-dark(#fafafa, #1d1f24);
+    border-color: var(--line);
     box-shadow: none;
 }
 
 .toggle-card.is-off:hover {
-    background: #f4f4f5;
-    border-color: #d4d4d8;
+    background: light-dark(#f4f4f5, #303239);
+    border-color: light-dark(#d4d4d8, #4b4f5e);
 }
 
 .action-card {
     padding: 10px 12px;
-    border: 1px solid #e4e4e7;
-    background: #ffffff;
+    border: 1px solid var(--line);
+    background: var(--surface);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.02);
 }
 
 .action-card:hover {
-    background: #fafafa;
-    border-color: #d4d4d8;
+    background: light-dark(#fafafa, #1d1f24);
+    border-color: light-dark(#d4d4d8, #4b4f5e);
 }
 
 .action-card.primary-cta {
-    background: #18181b;
-    border-color: #18181b;
+    background: light-dark(#18181b, #c7f069);
+    border-color: light-dark(#18181b, #c7f069);
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
 }
 
 .action-card.primary-cta:hover {
-    background: #27272a;
-    border-color: #27272a;
+    background: light-dark(#27272a, #d6f795);
+    border-color: light-dark(#27272a, #d6f795);
 }
 
 .card-icon {
@@ -577,18 +604,18 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 }
 
 .card-icon.active {
-    background: #18181b;
-    color: #fafafa;
+    background: light-dark(#18181b, #c7f069);
+    color: light-dark(#fafafa, #18200e);
 }
 
 .card-icon.soft {
-    background: #f4f4f5;
-    color: #52525b;
+    background: light-dark(#f4f4f5, #303239);
+    color: light-dark(#52525b, #d7dae1);
 }
 
 .action-card.primary-cta .card-icon {
-    background: #27272a;
-    color: #fafafa;
+    background: light-dark(#27272a, #d6f795);
+    color: light-dark(#fafafa, #18200e);
 }
 
 .card-text {
@@ -600,14 +627,14 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
     display: block;
     font-size: 13px;
     font-weight: 600;
-    color: #09090b;
+    color: var(--ink);
     line-height: 1.3;
 }
 
 .card-text small {
     display: block;
     font-size: 11px;
-    color: #71717a;
+    color: light-dark(#71717a, #afb3c2);
     line-height: 1.35;
     margin-top: 1px;
     white-space: nowrap;
@@ -616,11 +643,11 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 }
 
 .action-card.primary-cta .card-text strong {
-    color: #fafafa;
+    color: light-dark(#fafafa, #18200e);
 }
 
 .action-card.primary-cta .card-text small {
-    color: #a1a1aa;
+    color: light-dark(#a1a1aa, #364b12);
 }
 
 .switch-cluster {
@@ -633,11 +660,11 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 .switch-status {
     font-size: 11px;
     font-weight: 500;
-    color: #09090b;
+    color: var(--ink);
 }
 
 .toggle-card.is-off .switch-status {
-    color: #71717a;
+    color: light-dark(#71717a, #afb3c2);
 }
 
 .shadcn-switch {
@@ -645,7 +672,7 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
     height: 20px;
     padding: 2px;
     border-radius: 9999px;
-    background: #18181b;
+    background: light-dark(#18181b, #c7f069);
     display: inline-flex;
     align-items: center;
     transition: background 0.15s;
@@ -655,14 +682,14 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
     width: 16px;
     height: 16px;
     border-radius: 9999px;
-    background: #ffffff;
+    background: var(--surface);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
     transform: translateX(14px);
     transition: transform 0.15s;
 }
 
 .toggle-card.is-off .shadcn-switch {
-    background: #e4e4e7;
+    background: var(--line);
 }
 
 .toggle-card.is-off .shadcn-switch-thumb {
@@ -675,7 +702,7 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 }
 
 .action-card.primary-cta .action-arrow {
-    color: #d4d4d8;
+    color: light-dark(#d4d4d8, #4b4f5e);
 }
 
 .popup-error {
@@ -684,9 +711,9 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 
 .popup-trigger-card,
 .popup-learning-card {
-    border: 1px solid #e4e4e7;
+    border: 1px solid var(--line);
     border-radius: 8px;
-    background: #ffffff;
+    background: var(--surface);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.02);
 }
 
@@ -719,7 +746,7 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 .popup-setting-label {
     font-size: 12px;
     font-weight: 500;
-    color: #52525b;
+    color: light-dark(#52525b, #d7dae1);
     white-space: nowrap;
 }
 
@@ -729,8 +756,8 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
     grid-auto-columns: 1fr;
     padding: 2px;
     border-radius: 7px;
-    background: #f4f4f5;
-    border: 1px solid #e4e4e7;
+    background: light-dark(#f4f4f5, #303239);
+    border: 1px solid var(--line);
     gap: 2px;
 }
 
@@ -742,7 +769,7 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
     border: 0;
     border-radius: 5px;
     background: transparent;
-    color: #71717a;
+    color: light-dark(#71717a, #afb3c2);
     font: inherit;
     font-size: 12px;
     font-weight: 500;
@@ -756,12 +783,12 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 }
 
 .segmented-option:hover:not(.is-active):not(:disabled) {
-    color: #09090b;
+    color: var(--ink);
 }
 
 .segmented-option.is-active {
-    background: #ffffff;
-    color: #09090b;
+    background: var(--surface);
+    color: var(--ink);
     font-weight: 600;
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
 }
@@ -774,20 +801,20 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 }
 
 .lang-pair-arrow {
-    color: #71717a;
+    color: light-dark(#71717a, #afb3c2);
     flex-shrink: 0;
 }
 
 .popup-footer {
     padding: 9px 16px;
-    background: #fafafa;
-    border-top: 1px solid #f4f4f5;
+    background: light-dark(#fafafa, #1d1f24);
+    border-top: 1px solid light-dark(#f4f4f5, #303239);
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
     font-size: 11px;
-    color: #71717a;
+    color: light-dark(#71717a, #afb3c2);
 }
 
 .settings-button:focus-visible,
@@ -796,7 +823,7 @@ async function open(page: '/reader.html' | '/library.html' | '/options.html') {
 .popup-brand:focus-visible,
 .segmented-option:focus-visible {
     outline: none;
-    border-color: #18181b;
+    border-color: light-dark(#18181b, #c7f069);
     box-shadow: 0 0 0 2px rgb(24 24 27 / 0.14);
 }
 </style>

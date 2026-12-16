@@ -5,6 +5,7 @@ import { browser } from 'wxt/browser'
 import WordCard from '../../components/WordCard.vue'
 import WordRatingControls from '../../components/WordRatingControls.vue'
 import LanguageFlag from '../../components/LanguageFlag.vue'
+import PdfLibrary from './PdfLibrary.vue'
 import AppShell from '../../components/AppShell.vue'
 import VocabularyReview from '../../components/VocabularyReview.vue'
 import VocabularyStatistics from '../../components/VocabularyStatistics.vue'
@@ -68,29 +69,91 @@ const wordbookSyncPrompt = ref<{
     learningCount: number
 }>()
 const masteredActionOptions: readonly SelectOption[] = [
-    { value: 'keep', label: t('library.wordbookMasteredKeep') },
-    { value: 'remove', label: t('library.wordbookMasteredRemove') },
+    {
+        value: 'keep',
+        get label() {
+            return t('library.wordbookMasteredKeep')
+        },
+    },
+    {
+        value: 'remove',
+        get label() {
+            return t('library.wordbookMasteredRemove')
+        },
+    },
 ]
 const query = ref('')
 const filter = ref('all')
 const sortBy = ref<WordSort>('updated-desc')
 const filterOptions: readonly SelectOption[] = [
-    { value: 'all', label: t('library.allStates') },
-    { value: 'learning', label: t('common.learning') },
+    {
+        value: 'all',
+        get label() {
+            return t('library.allStates')
+        },
+    },
+    {
+        value: 'learning',
+        get label() {
+            return t('common.learning')
+        },
+    },
     ...learningLevels.map((level) => ({
         value: `level-${level}`,
-        label: learningLevelLabel(level),
+        get label() {
+            return learningLevelLabel(level)
+        },
     })),
-    { value: 'known', label: t('common.known') },
-    { value: 'ignored', label: t('common.ignored') },
+    {
+        value: 'known',
+        get label() {
+            return t('common.known')
+        },
+    },
+    {
+        value: 'ignored',
+        get label() {
+            return t('common.ignored')
+        },
+    },
 ]
 const sortOptions: readonly SelectOption[] = [
-    { value: 'updated-desc', label: t('library.sortUpdatedDesc') },
-    { value: 'updated-asc', label: t('library.sortUpdatedAsc') },
-    { value: 'alpha-asc', label: t('library.sortAlphaAsc') },
-    { value: 'alpha-desc', label: t('library.sortAlphaDesc') },
-    { value: 'level-asc', label: t('library.sortLevelAsc') },
-    { value: 'level-desc', label: t('library.sortLevelDesc') },
+    {
+        value: 'updated-desc',
+        get label() {
+            return t('library.sortUpdatedDesc')
+        },
+    },
+    {
+        value: 'updated-asc',
+        get label() {
+            return t('library.sortUpdatedAsc')
+        },
+    },
+    {
+        value: 'alpha-asc',
+        get label() {
+            return t('library.sortAlphaAsc')
+        },
+    },
+    {
+        value: 'alpha-desc',
+        get label() {
+            return t('library.sortAlphaDesc')
+        },
+    },
+    {
+        value: 'level-asc',
+        get label() {
+            return t('library.sortLevelAsc')
+        },
+    },
+    {
+        value: 'level-desc',
+        get label() {
+            return t('library.sortLevelDesc')
+        },
+    },
 ]
 const tab = ref('library')
 const inCollection = ref(false)
@@ -178,7 +241,12 @@ const editingCollection = computed(() =>
     collections.value.find((collection) => collection.id === editingCollectionId.value),
 )
 const wordbookProfileOptions = computed<SelectOption[]>(() => [
-    { value: '', label: t('library.wordbookNone') },
+    {
+        value: '',
+        get label() {
+            return t('library.wordbookNone')
+        },
+    },
     ...wordbookProfiles.value.map((profile) => ({
         value: profile.id,
         label: `${profile.name} (${profile.type === 'maimemo' ? t('wordbook.maimemo') : t('wordbook.eudic')})`,
@@ -217,7 +285,7 @@ const deleteTargetOptions = computed<SelectOption[]>(() => {
 
 function updateTab() {
     const hash = location.hash
-    tab.value = ['#review', '#statistics'].includes(hash) ? hash.slice(1) : 'library'
+    tab.value = ['#pdf', '#review', '#statistics'].includes(hash) ? hash.slice(1) : 'library'
     if (hash === '#collection' || hash.startsWith('#collection/')) {
         inCollection.value = true
         const targetId = hash.slice('#collection/'.length)
@@ -233,7 +301,13 @@ function updateTab() {
 const selected = ref('')
 const selectedWord = computed(() => words.value.find((word) => word.key === selected.value))
 const encounters = ref<Encounter[]>([])
-const fallbackLibrarySource: WordSource = { title: t('common.localLibrary'), url: '', context: '' }
+const fallbackLibrarySource: WordSource = {
+    get title() {
+        return t('common.localLibrary')
+    },
+    url: '',
+    context: '',
+}
 const selectedSource = computed<WordSource>(() => encounters.value[0] ?? fallbackLibrarySource)
 const error = ref('')
 const modalError = ref('')
@@ -839,11 +913,12 @@ onBeforeUnmount(() => {
                     <ChevronLeft :size="15" />
                     {{ t('library.back') }}
                 </a>
-                <a v-else class="button-link" href="reader.html">
+                <a v-else class="button-link" href="reader.html?resume=1" target="_blank" rel="noopener">
                     <BookOpen :size="15" />
                     {{ t('library.continueReading') }}
                 </a>
             </template>
+            <h1 v-else-if="tab === 'pdf'">{{ t('pref.pdf') }}</h1>
             <template v-else-if="tab === 'review'">
                 <h1>{{ t('common.review') }}</h1>
             </template>
@@ -1025,7 +1100,7 @@ onBeforeUnmount(() => {
                     <div class="empty-icon"><BookOpen :size="26" /></div>
                     <h2>{{ t('library.firstWord') }}</h2>
                     <p>{{ t('library.getStarted') }}</p>
-                    <a class="button-link" href="reader.html">
+                    <a class="button-link" href="reader.html" target="_blank" rel="noopener">
                         {{ t('library.openPdf') }}
                         <ArrowUpRight :size="15" />
                     </a>
@@ -1151,6 +1226,7 @@ onBeforeUnmount(() => {
             </section>
         </template>
 
+        <PdfLibrary v-else-if="tab === 'pdf'" />
         <VocabularyReview
             v-else-if="tab === 'review'"
             :words="words"

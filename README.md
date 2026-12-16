@@ -56,6 +56,12 @@ npm run build
 3. Click **Load unpacked** and select the generated `.output/chrome-mv3` directory.
 4. Click the XGloss toolbar icon on any webpage to toggle site analysis, adjust selection trigger mode (`Auto` / `Icon` / `Off`), pick your active collection / translation direction, or open your **Library** and **Translation Settings**.
 
+## Appearance and reading
+
+Choose **Settings → General** to follow Chrome's interface language or select English, Simplified Chinese or Traditional Chinese. The interface language is independent of your translation target. The app follows the system color scheme by default. PDF controls start in dark mode and can follow the app or use their own theme.
+
+Open **PDF reader** in the library sidebar to search, pin and resume recent PDFs. Choose **Open PDF** to pick a local file, drop a PDF anywhere on this page, or paste an HTTP(S) link. The document opens in a new tab. The list keeps up to 50 records. Clearing history removes file links and covers while keeping bookmarks and progress. You may need to reauthorize or select local files again. For URLs with credentials, queries or fragments, paste the link again.
+
 ## Translation Configuration
 
 Open **Translation Settings** (`options.html`) from the sidebar or popup gear icon:
@@ -74,7 +80,10 @@ XGloss sends `POST {baseUrl}/chat/completions` with `model`, `temperature: 0.1`,
 - **Library Page (`library.html`)**: Manage collections (create, edit, pin), search/filter words, inspect historical encounters and contexts, edit custom meanings, and adjust ratings inline.
 - **JSON v2 Export / Import**: Preserves collections, words, saved meanings, encounter contexts, and learning activities; imports merge while keeping newer word states and unioning history. Backward compatible with JSON v1 backups.
 - **CSV Import / Export**: Supports native `word,state,level,meaning` CSV (`state`: `learning`, `known`, or `ignored`) as well as WordByWord exports (`term,meaning,example,term_language,meaning_language,status`, mapping `1-4` to `New` / `Recognized` / `Familiar` / `Learned` and `5` to `Known`).
-- All data stays in local IndexedDB unless exported; export a JSON backup before uninstalling the extension.
+- **Settings → Data management** exports a portable `.xgloss` backup with vocabulary, reading preferences, translation and wordbook profiles, recent PDFs, bookmarks and progress. Translation cache is optional. Keep backup files private because they may contain source URLs, page previews and example sentences.
+- Password protection encrypts the entire archive. Including API keys and wordbook tokens requires a password of at least 10 characters. Store the password separately. Google OAuth sessions, browser permissions, PDF files and local file handles stay on the device.
+- Preview a trusted backup before restoring. Merge keeps local preferences and profiles with matching IDs. Replace downloads an encrypted safety backup first. Verify that file before confirming. Close other XGloss pages first. Reopen the extension after restoration and check permissions. Archive and unpacked JSON sizes are each limited to 50 MB.
+- When moving between extension IDs, export from the old installation first and verify your data in the new installation before uninstalling the old one.
 
 ## Development & Verification
 
