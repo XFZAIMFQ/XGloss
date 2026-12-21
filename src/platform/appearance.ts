@@ -1,9 +1,13 @@
-import { shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { browser } from 'wxt/browser'
 import { preferencesSchema } from '../domain/workspace'
 import { locale, setLocale } from '../i18n'
 import { request } from './messages'
 
+export const readingLanguage = shallowRef({ english: false, autoEnglish: false })
+export const readingForms = computed(() =>
+    readingLanguage.value.english ? appearance.value.forms : undefined,
+)
 export const appearance = shallowRef(preferencesSchema.parse({}))
 const media = matchMedia('(prefers-color-scheme: dark)')
 export const darkSystem = shallowRef(media.matches)
@@ -18,12 +22,14 @@ export async function watchAppearance(root: HTMLElement, onLanguage?: () => void
     }
     async function refresh() {
         const current = ++revision
+        const language = await request('readingLanguage').catch(() => readingLanguage.value)
         const state = await request('preferences')
             .then((p) => preferencesSchema.parse(p))
             .catch(() => appearance.value)
         if (!active || current !== revision) return
         const previous = locale
         setLocale(state.language, browser.i18n.getUILanguage())
+        readingLanguage.value = language
         appearance.value = state
         apply()
         if (previous !== locale) onLanguage?.()
@@ -33,7 +39,9 @@ export async function watchAppearance(root: HTMLElement, onLanguage?: () => void
             message &&
             typeof message === 'object' &&
             'event' in message &&
-            message.event === 'appearanceChanged'
+            ['appearanceChanged', 'translationLanguagesChanged', 'activeCollectionChanged'].includes(
+                String(message.event),
+            )
         )
             void refresh()
     }

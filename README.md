@@ -62,6 +62,16 @@ Choose **Settings → General** to follow Chrome's interface language or select 
 
 Open **PDF reader** in the library sidebar to search, pin and resume recent PDFs. Choose **Open PDF** to pick a local file, drop a PDF anywhere on this page, or paste an HTTP(S) link. The document opens in a new tab. The list keeps up to 50 records. Clearing history removes file links and covers while keeping bookmarks and progress. You may need to reauthorize or select local files again. For URLs with credentials, queries or fragments, paste the link again.
 
+## English vocabulary and context menus
+
+Open **Settings → General → English vocabulary** to configure inflections, capitalization, contextual hints and reading progress. English rules follow the source language. Auto uses the active collection language.
+
+- Select `Ways` to look up the original text and save `way`. Edit the suggested headword or choose **Keep original** for this occurrence. Phrases stay intact.
+- Local word forms work offline. Optional hints come from the existing translation request. Quick add can reuse cached hints without another model call. A contextual decision for `saw` never changes every occurrence in other articles.
+- Right-click a selection to save, translate, mark as known, ignore or search. These shortcuts work with the automatic trigger off on enabled sites. Shift + right-click opens the native menu in the built-in PDF reader.
+- **Organize word forms** previews up to 200 changes per English collection, one per destination per pass. Merges start unchecked and keep the destination rating and primary meaning. Confirmation starts a JSON backup download. Keep the file private as it contains source URLs and sentences.
+- Manual sync sends the resulting headwords. Organizing does not delete old entries in Eudic or MaiMemo. Merge sync with Drive or importing an old backup can bring back forms still present there.
+
 ## Translation Configuration
 
 Open **Translation Settings** (`options.html`) from the sidebar or popup gear icon:
@@ -110,6 +120,8 @@ For browser smoke testing, ensure Playwright Chromium is installed (`npx playwri
 - [Repository Agent Guidelines](AGENTS.md)
 
 ## Third-Party Licenses & Credits
+
+- English word forms use [wink-lexicon](public/licenses/wink-lexicon.txt).
 
 Bundled third-party fonts and icons retain their respective licenses and are packaged into builds:
 

@@ -1,3 +1,4 @@
+import { wordKey } from '../domain/lemmatization'
 import { t } from '../i18n'
 import { browser } from 'wxt/browser'
 import { z } from 'zod'
@@ -266,9 +267,9 @@ function normalizeWords(words: readonly string[]): string[] {
     const result: string[] = []
     for (const raw of words) {
         const trimmed = raw.trim()
-        const lowered = trimmed.toLowerCase()
-        if (!trimmed || seen.has(lowered)) continue
-        seen.add(lowered)
+        const key = wordKey(trimmed)
+        if (!trimmed || seen.has(key)) continue
+        seen.add(key)
         result.push(trimmed)
     }
     return result
@@ -447,21 +448,21 @@ const maimemoAdapter: WordbookAdapter = {
             .split(/\r?\n/)
             .map((line) => line.trim())
             .filter(Boolean)
-        const existingSet = new Set(existingLines.map((line) => line.toLowerCase()))
-        const additions = words.filter((word) => !existingSet.has(word.toLowerCase()))
+        const existingSet = new Set(existingLines.map((line) => wordKey(line)))
+        const additions = words.filter((word) => !existingSet.has(wordKey(word)))
         if (!additions.length) return 0
         const nextContent = [...existingLines, ...additions].join('\n')
         await saveMaimemoNotepad(token, notepad, nextContent, fetcher)
         return additions.length
     },
     async removeWords(token, categoryId, _language, rawWords, fetcher = fetch) {
-        const targets = new Set(normalizeWords(rawWords).map((word) => word.toLowerCase()))
+        const targets = new Set(normalizeWords(rawWords).map((word) => wordKey(word)))
         if (!targets.size) return 0
         const notepad = await fetchMaimemoNotepad(token, categoryId, fetcher)
         const existingLines = notepad.content.split(/\r?\n/)
         let removed = 0
         const keptLines = existingLines.filter((line) => {
-            const trimmed = line.trim().toLowerCase()
+            const trimmed = wordKey(line)
             if (trimmed && targets.has(trimmed)) {
                 removed++
                 return false
@@ -580,7 +581,7 @@ export class WordbookAutoSyncQueue {
         action: 'add' | 'remove'
     }): void {
         const trimmed = input.word.trim()
-        const key = trimmed.toLowerCase()
+        const key = wordKey(trimmed)
         if (!key) return
         const bucketKey = `${input.profile.id}:${input.categoryId}:${input.language}`
         let bucket = this.buckets.get(bucketKey)

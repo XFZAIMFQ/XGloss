@@ -1,3 +1,4 @@
+import { readingKey, type FormOptions } from '../../domain/lemmatization'
 import { t } from '../../i18n'
 import {
     tokenize,
@@ -41,6 +42,7 @@ export class PageAnalyzer {
     private blocksByParent = new Map<Element, Set<TextBlock>>()
     private cleanupIterator: MapIterator<[Text, TextBlock]> | undefined
     private counts = new Map<string, number>()
+    private forms?: FormOptions
     private words = new Map<string, Word>()
     private visible = new Set<Element>()
     private observed = new Set<Element>()
@@ -91,7 +93,8 @@ export class PageAnalyzer {
         this.schedule()
     }
 
-    setWords(words: Word[]) {
+    setWords(words: Word[], forms?: FormOptions) {
+        this.forms = forms
         this.words = new Map(words.map((word) => [word.key, word]))
         this.schedulePaint()
     }
@@ -105,13 +108,17 @@ export class PageAnalyzer {
         return this.sourceSnippetForWord(word).context
     }
 
-    sourceSnippetForWord(word: string): SelectionSnippet {
+    sourceSnippetForWord(word: string): SelectionSnippet & { original?: string } {
         for (const block of this.blocks.values()) {
             if (!block.counts.has(word) || !block.node.isConnected) continue
             const token = block.tokens.find(
                 ({ key, text, start, end }) => key === word && block.node.data.slice(start, end) === text,
             )
-            if (token) return contextWithFragmentAt(block.node, token.start, token.text)
+            if (token)
+                return {
+                    ...contextWithFragmentAt(block.node, token.start, token.text),
+                    original: token.text !== word ? token.text : undefined,
+                }
         }
         return { context: '' }
     }
@@ -270,7 +277,7 @@ export class PageAnalyzer {
         ])) {
             if (!block.node.isConnected) continue
             for (const token of block.tokens) {
-                const kind = highlightKind(this.words.get(token.key))
+                const kind = highlightKind(this.words.get(readingKey(token.key, this.words, this.forms)))
                 if (!kind || token.end > block.node.length) continue
                 if (++count > maxRanges) return
                 const range = new Range()

@@ -12,7 +12,9 @@ import {
     watchEffect,
 } from 'vue'
 import { EyeOff, GripVertical, RefreshCw, Volume2, X } from '@lucide/vue'
-import { calculateCoverage, ratingLabel, type Frequency } from '../domain/vocabulary'
+import { readingForms } from '../platform/appearance'
+import { collectForm, readingKey, type FormHint } from '../domain/lemmatization'
+import { groupForms, calculateCoverage, ratingLabel, type Frequency } from '../domain/vocabulary'
 import { errorMessage, type Word, type WordRating, type WordSource } from '../domain/models'
 import { useFloatingDrag } from '../features/reading/use-floating-drag'
 import { onReadingChanged, request, translateSelection } from '../platform/messages'
@@ -63,7 +65,12 @@ const refreshError = ref('')
 const announcement = ref('')
 let scope = 0
 let scrollOffset = 0
-const coverage = computed(() => calculateCoverage(props.counts, props.words ?? []))
+const hints = new Map<string, FormHint>()
+const grouped = computed(() => groupForms(props.counts, wordsByKey.value, readingForms.value))
+watch(readingForms, () => {
+    snapshot.value = undefined
+})
+const coverage = computed(() => calculateCoverage(grouped.value, props.words ?? []))
 const wordsByKey = computed(() => new Map(props.words?.map((word) => [word.key, word])))
 const percent = computed(() =>
     props.words && coverage.value.percent !== null ? `${coverage.value.percent}%` : '-',
@@ -78,14 +85,17 @@ const difficulty = computed(() => {
     return t('reading.difficult')
 })
 function ratingFor(word: string) {
-    return confirmed.value.get(word) ?? wordsByKey.value.get(word)
+    return (
+        confirmed.value.get(word) ??
+        wordsByKey.value.get(readingKey(word, wordsByKey.value, readingForms.value))
+    )
 }
 const gain = computed(() => {
     const { total } = coverage.value
     if (!total) return 0
     const counts = (snapshot.value ?? []).reduce((sum, candidate) => {
         const state = ratingFor(candidate.key)?.state
-        return state === 'known' || state === 'ignored' ? sum : sum + (props.counts.get(candidate.key) ?? 0)
+        return state === 'known' || state === 'ignored' ? sum : sum + (grouped.value.get(candidate.key) ?? 0)
     }, 0)
     return (counts / total) * 100
 })
@@ -93,6 +103,7 @@ const gain = computed(() => {
 watch(
     () => props.sourceId,
     () => {
+        hints.clear()
         scope++
         expanded.value = props.standalone
         snapshot.value = undefined
@@ -114,6 +125,7 @@ watchEffect(() => {
         snapshot.value = coverage.value.candidates
 })
 watch(snapshot, () => {
+    hints.clear()
     meanings.value.clear()
     revealed.value.clear()
 })
@@ -133,8 +145,10 @@ watch(
                 available ??= request('translationAvailable').catch(() => false)
                 if (await available) {
                     signal.throwIfAborted()
-                    const { context } = await props.sourceForWord(word)
-                    const result = await translateSelection({ text: word, context }, signal)
+                    const { context, original } = await props.sourceForWord(word)
+                    const result = await translateSelection({ text: original ?? word, context }, signal)
+                    if (!signal.aborted && result.kind === 'meanings' && result.form)
+                        hints.set(word, result.form)
                     if (result.kind === 'meanings') return result.meanings[0]?.text ?? ''
                 }
             } catch {
@@ -277,10 +291,21 @@ async function rate(word: string, rating: WordRating) {
         const source = await props.sourceForWord(word)
         if (current !== scope) return
         const meaning =
-            !hiddenMeaning(word) && !wordsByKey.value.get(word)?.meaning
+            !hiddenMeaning(word) &&
+            !wordsByKey.value.get(readingKey(word, wordsByKey.value, readingForms.value))?.meaning
                 ? meanings.value.get(word)
                 : undefined
-        await request('saveWord', { text: word, ...rating, source, meaning: meaning || undefined })
+        const raw = source.original ?? word
+        const text =
+            readingForms.value && !wordsByKey.value.has(word)
+                ? collectForm(raw, readingForms.value, hints.get(word))
+                : raw
+        await request('saveWord', {
+            text,
+            ...rating,
+            source: { ...source, original: text === raw ? undefined : raw },
+            meaning: meaning || undefined,
+        })
         if (current !== scope) return
         confirmed.value.set(word, rating)
         announcement.value = t('reading.rated', { word, rating: ratingLabel(rating) })
@@ -356,128 +381,132 @@ onBeforeUnmount(() => {
                 >
                     <strong>{{ percent }}</strong>
                 </div>
-            <div class="reading-intro">
-                <h2 :id="`${panelId}-title`">{{ difficulty }}</h2>
-                <p v-if="status" role="status">{{ status }}</p>
-            </div>
-            <div class="reading-actions">
-                <SpotlightButton :enabled="highlighted" :set-enabled="setSpotlight" />
-                <button
-                    ref="closeButton"
-                    type="button"
-                    class="icon-button"
-                    :aria-label="t('reading.collapse')"
-                    :title="t('reading.collapse')"
-                    @click="collapse"
-                >
-                    <X :size="17" />
-                </button>
-            </div>
-        </header>
-        <dl class="statistics">
-            <div>
-                <dt>{{ t('reading.effectiveWords') }}</dt>
-                <dd>{{ coverage.total.toLocaleString() }}</dd>
-            </div>
-            <div>
-                <dt>{{ t('reading.unknown') }}</dt>
-                <dd>{{ coverage.unknown.toLocaleString() }}</dd>
-            </div>
-            <div>
-                <dt>{{ t('common.learning') }}</dt>
-                <dd>{{ coverage.learning.toLocaleString() }}</dd>
-            </div>
-        </dl>
-        <div class="reading-list-title">
-            <h3>{{ t('reading.frequentWords') }}</h3>
-            <span v-if="recall" class="recall-hint">{{ t('reading.recallHint') }}</span>
-            <div class="reading-list-actions">
-                <button
-                    type="button"
-                    class="icon-button recall-button"
-                    :aria-label="t('reading.recall')"
-                    :title="t('reading.recallHelp')"
-                    :aria-pressed="recall === true"
-                    :disabled="recallSaving"
-                    @click="toggleRecall"
-                >
-                    <EyeOff :size="15" />
-                </button>
-                <button
-                    type="button"
-                    class="icon-button"
-                    :aria-label="t('reading.refresh')"
-                    :title="t('reading.refresh')"
-                    :disabled="refreshing || saving.size > 0 || !words"
-                    @click="refreshList"
-                >
-                    <RefreshCw :size="15" />
-                </button>
-            </div>
-        </div>
-        <p v-if="snapshot?.length" class="gain-callout">
-            {{ gain ? t('reading.estimatedGain', { points: gain.toFixed(1) }) : t('reading.batchComplete') }}
-        </p>
-        <p v-if="refreshError" class="error small" role="alert">{{ refreshError }}</p>
-        <p v-if="recallError" class="error small" role="alert">{{ recallError }}</p>
-        <div ref="list" class="candidate-list" :aria-busy="refreshing">
-            <div
-                v-for="candidate in snapshot"
-                :key="candidate.key"
-                :data-word="candidate.key"
-                class="candidate-item"
-            >
-                <div class="candidate-top">
+                <div class="reading-intro">
+                    <h2 :id="`${panelId}-title`">{{ difficulty }}</h2>
+                    <p v-if="status" role="status">{{ status }}</p>
+                </div>
+                <div class="reading-actions">
+                    <SpotlightButton :enabled="highlighted" :set-enabled="setSpotlight" />
+                    <button
+                        ref="closeButton"
+                        type="button"
+                        class="icon-button"
+                        :aria-label="t('reading.collapse')"
+                        :title="t('reading.collapse')"
+                        @click="collapse"
+                    >
+                        <X :size="17" />
+                    </button>
+                </div>
+            </header>
+            <dl class="statistics">
+                <div>
+                    <dt>{{ t('reading.effectiveWords') }}</dt>
+                    <dd>{{ coverage.total.toLocaleString() }}</dd>
+                </div>
+                <div>
+                    <dt>{{ t('reading.unknown') }}</dt>
+                    <dd>{{ coverage.unknown.toLocaleString() }}</dd>
+                </div>
+                <div>
+                    <dt>{{ t('common.learning') }}</dt>
+                    <dd>{{ coverage.learning.toLocaleString() }}</dd>
+                </div>
+            </dl>
+            <div class="reading-list-title">
+                <h3>{{ t('reading.frequentWords') }}</h3>
+                <span v-if="recall" class="recall-hint">{{ t('reading.recallHint') }}</span>
+                <div class="reading-list-actions">
+                    <button
+                        type="button"
+                        class="icon-button recall-button"
+                        :aria-label="t('reading.recall')"
+                        :title="t('reading.recallHelp')"
+                        :aria-pressed="recall === true"
+                        :disabled="recallSaving"
+                        @click="toggleRecall"
+                    >
+                        <EyeOff :size="15" />
+                    </button>
                     <button
                         type="button"
                         class="icon-button"
-                        :aria-label="t('reading.playWord', { word: candidate.key })"
-                        @click="speak(candidate.key)"
+                        :aria-label="t('reading.refresh')"
+                        :title="t('reading.refresh')"
+                        :disabled="refreshing || saving.size > 0 || !words"
+                        @click="refreshList"
                     >
-                        <Volume2 :size="14" />
-                    </button>
-                    <button
-                        type="button"
-                        class="candidate"
-                        :aria-label="
-                            hiddenMeaning(candidate.key)
-                                ? t('reading.revealWord', { word: candidate.key })
-                                : `${candidate.key} ×${candidate.count}`
-                        "
-                        :title="hiddenMeaning(candidate.key) ? t('reading.revealHelp') : candidate.key"
-                        @click="activateCandidate(candidate.key, $event.currentTarget as HTMLElement)"
-                    >
-                        <strong>{{ candidate.key }}</strong>
-                        <span
-                            v-if="recall === false || revealed.has(candidate.key)"
-                            class="candidate-meaning"
-                            :title="meanings.get(candidate.key)"
-                            aria-live="polite"
-                        >
-                            {{
-                                meanings.has(candidate.key)
-                                    ? meanings.get(candidate.key) || t('reading.noMeaning')
-                                    : t('reading.lookingUp')
-                            }}
-                        </span>
-                        <span class="candidate-frequency">×{{ candidate.count }}</span>
+                        <RefreshCw :size="15" />
                     </button>
                 </div>
-                <WordRatingControls
-                    :word="candidate.key"
-                    :rating="ratingFor(candidate.key)"
-                    :busy="saving.has(candidate.key) || refreshing"
-                    @rate="rate(candidate.key, $event)"
-                />
-                <p v-if="rowErrors.has(candidate.key)" class="error small" role="alert">
-                    {{ rowErrors.get(candidate.key) }}
+            </div>
+            <p v-if="snapshot?.length" class="gain-callout">
+                {{
+                    gain
+                        ? t('reading.estimatedGain', { points: gain.toFixed(1) })
+                        : t('reading.batchComplete')
+                }}
+            </p>
+            <p v-if="refreshError" class="error small" role="alert">{{ refreshError }}</p>
+            <p v-if="recallError" class="error small" role="alert">{{ recallError }}</p>
+            <div ref="list" class="candidate-list" :aria-busy="refreshing">
+                <div
+                    v-for="candidate in snapshot"
+                    :key="candidate.key"
+                    :data-word="candidate.key"
+                    class="candidate-item"
+                >
+                    <div class="candidate-top">
+                        <button
+                            type="button"
+                            class="icon-button"
+                            :aria-label="t('reading.playWord', { word: candidate.key })"
+                            @click="speak(candidate.key)"
+                        >
+                            <Volume2 :size="14" />
+                        </button>
+                        <button
+                            type="button"
+                            class="candidate"
+                            :aria-label="
+                                hiddenMeaning(candidate.key)
+                                    ? t('reading.revealWord', { word: candidate.key })
+                                    : `${candidate.key} ×${candidate.count}`
+                            "
+                            :title="hiddenMeaning(candidate.key) ? t('reading.revealHelp') : candidate.key"
+                            @click="activateCandidate(candidate.key, $event.currentTarget as HTMLElement)"
+                        >
+                            <strong>{{ candidate.key }}</strong>
+                            <span
+                                v-if="recall === false || revealed.has(candidate.key)"
+                                class="candidate-meaning"
+                                :title="meanings.get(candidate.key)"
+                                aria-live="polite"
+                            >
+                                {{
+                                    meanings.has(candidate.key)
+                                        ? meanings.get(candidate.key) || t('reading.noMeaning')
+                                        : t('reading.lookingUp')
+                                }}
+                            </span>
+                            <span class="candidate-frequency">×{{ candidate.count }}</span>
+                        </button>
+                    </div>
+                    <WordRatingControls
+                        :word="candidate.key"
+                        :rating="ratingFor(candidate.key)"
+                        :busy="saving.has(candidate.key) || refreshing"
+                        @rate="rate(candidate.key, $event)"
+                    />
+                    <p v-if="rowErrors.has(candidate.key)" class="error small" role="alert">
+                        {{ rowErrors.get(candidate.key) }}
+                    </p>
+                </div>
+                <p v-if="!snapshot?.length" class="reading-empty">
+                    {{ snapshot ? t('reading.noUnknown') : t('reading.waitingAnalysis') }}
                 </p>
             </div>
-            <p v-if="!snapshot?.length" class="reading-empty">
-                {{ snapshot ? t('reading.noUnknown') : t('reading.waitingAnalysis') }}
-            </p>
-        </div>
-        <span class="reading-announcement" role="status">{{ announcement }}</span>
+            <span class="reading-announcement" role="status">{{ announcement }}</span>
         </section>
     </div>
 </template>

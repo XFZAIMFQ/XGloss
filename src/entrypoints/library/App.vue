@@ -32,7 +32,10 @@ import {
     sortWords,
     wordCollectionId,
 } from '../../domain/collections'
-import { learningLevelLabel, normalizeWord } from '../../domain/vocabulary'
+import { appearance } from '../../platform/appearance'
+import { collectForm, wordKey } from '../../domain/lemmatization'
+import { proposeChanges, type FormChange } from '../../domain/organize'
+import { ratingLabel, learningLevelLabel, normalizeWord } from '../../domain/vocabulary'
 import { buildEncounterHighlightUrl } from '../../domain/text-fragment'
 import {
     defaultCollectionId,
@@ -82,7 +85,7 @@ const masteredActionOptions: readonly SelectOption[] = [
         },
     },
 ]
-const query = ref('')
+const query = ref(new URLSearchParams(location.search).get('q')?.slice(0, 200) ?? '')
 const filter = ref('all')
 const sortBy = ref<WordSort>('updated-desc')
 const filterOptions: readonly SelectOption[] = [
@@ -332,10 +335,16 @@ function meaningFor(word: Word) {
 const filtered = computed(() => {
     const normalizedQuery = normalizeWord(query.value)
     const rawLower = query.value.trim().toLowerCase()
+    const root =
+        currentCollection.value?.language === 'en'
+            ? wordKey(collectForm(query.value, appearance.value.forms))
+            : normalizedQuery
     const matched = collectionWords.value.filter((word) => {
         const matchesQuery =
             !rawLower ||
-            word.key.includes(normalizedQuery) ||
+            word.key.toLowerCase().includes(normalizedQuery) ||
+            word.key === root ||
+            word.otherMeanings?.some((m) => m.toLowerCase().includes(rawLower)) ||
             meaningFor(word).toLowerCase().includes(rawLower)
         const matchesState =
             filter.value === 'all' || word.state === filter.value || filter.value === ratingValue(word)
@@ -757,7 +766,8 @@ async function addWords(state: WordState) {
     try {
         const meaning = newMeaning.value.trim()
         await request('saveWord', {
-            text,
+            text:
+                currentCollection.value?.language === 'en' ? collectForm(text, appearance.value.forms) : text,
             state,
             collectionId: currentCollectionId.value,
             meaning: meaning || undefined,
@@ -826,6 +836,30 @@ function download(text: string, type: string, filename: string) {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+const changes = ref<FormChange[]>()
+const checked = ref<string[]>([])
+const organizing = ref(false)
+function previewForms() {
+    modalError.value = ''
+    changes.value = proposeChanges(words.value, currentCollectionId.value, appearance.value.forms)
+    checked.value = changes.value.filter((c) => !c.existing).map((c) => c.from.key)
+}
+async function applyForms() {
+    const selected = changes.value?.filter((c) => checked.value.includes(c.from.key))
+    if (!selected?.length || organizing.value) return
+    organizing.value = true
+    try {
+        const data = await request('export')
+        download(JSON.stringify(data), 'application/json', 'xgloss-before-organizing.json')
+        await request('organizeForms', selected)
+        changes.value = undefined
+        await refresh()
+    } catch (reason) {
+        modalError.value = errorMessage(reason)
+    } finally {
+        organizing.value = false
+    }
+}
 async function backup() {
     try {
         download(JSON.stringify(await request('export'), null, 2), 'application/json', 'xgloss-backup.json')
@@ -875,7 +909,12 @@ async function restore(event: Event) {
 }
 
 function encounterUrl(encounter: Encounter, wordText: string) {
-    return buildEncounterHighlightUrl(encounter.url, wordText, encounter.context, encounter.textFragment)
+    return buildEncounterHighlightUrl(
+        encounter.url,
+        encounter.original ?? wordText,
+        encounter.context,
+        encounter.textFragment,
+    )
 }
 
 onMounted(() => {
@@ -946,6 +985,9 @@ onBeforeUnmount(() => {
                     {{ t('library.addCollection') }}
                 </button>
                 <div v-else class="row" style="margin: 0">
+                    <button v-if="currentCollection?.language === 'en'" type="button" @click="previewForms">
+                        {{ t('organize') }}
+                    </button>
                     <button type="button" class="primary" @click="openAddWord">
                         <Plus :size="16" />
                         {{ t('library.addWord') }}
@@ -1545,6 +1587,51 @@ onBeforeUnmount(() => {
             </div>
         </div>
 
+        <div v-if="changes" class="modal-backdrop">
+            <form class="modal" @submit.prevent="applyForms">
+                <h2>{{ t('organize') }}</h2>
+                <p class="small muted">{{ t('organizeHint') }}</p>
+                <p v-if="!changes.length">{{ t('noForms') }}</p>
+                <div style="max-height: 45vh; overflow: auto">
+                    <label v-for="item in changes" :key="item.from.key" class="row">
+                        <input
+                            v-model="checked"
+                            type="checkbox"
+                            :value="item.from.key"
+                            :disabled="
+                                organizing ||
+                                (!!item.existing &&
+                                    wordCollectionId(item.existing) !== wordCollectionId(item.from))
+                            "
+                        />
+                        <span>
+                            {{ item.from.text }} →
+                            <strong>{{ item.text }}</strong>
+                            <small v-if="item.existing">
+                                <br />
+                                {{
+                                    wordCollectionId(item.existing) !== wordCollectionId(item.from)
+                                        ? t('otherBook')
+                                        : t('conflict')
+                                }}
+                                · {{ ratingLabel(item.from) }} → {{ ratingLabel(item.existing) }}
+                                <br />
+                                {{ item.from.meaning }} → {{ item.existing.meaning }}
+                            </small>
+                        </span>
+                    </label>
+                </div>
+                <p v-if="modalError" class="error">{{ modalError }}</p>
+                <div class="row">
+                    <button type="button" :disabled="organizing" @click="changes = undefined">
+                        {{ t('common.cancel') }}
+                    </button>
+                    <button type="submit" class="primary" :disabled="organizing || !checked.length">
+                        {{ t('applyForms', { count: checked.length }) }}
+                    </button>
+                </div>
+            </form>
+        </div>
         <div v-if="adding" class="modal-backdrop" @click.self="adding = false">
             <form class="modal" @submit.prevent="addWords('learning')">
                 <div class="row between" style="margin-top: 0">
@@ -1643,6 +1730,7 @@ onBeforeUnmount(() => {
 
         <div v-if="selectedWord" class="modal-backdrop" @click.self="selected = ''">
             <div class="word-detail">
+                <p v-if="selectedWord.otherMeanings?.length">{{ selectedWord.otherMeanings.join(' / ') }}</p>
                 <WordCard
                     :text="selectedWord.text"
                     :rating="selectedWord"
@@ -1671,6 +1759,9 @@ onBeforeUnmount(() => {
                             {{ t('library.encounterPage', { page: encounter.page }) }}
                         </span>
                         <p v-if="encounter.meaning" class="collection-meaning">{{ encounter.meaning }}</p>
+                        <small v-if="encounter.original">
+                            {{ t('originalForm') }} · {{ encounter.original }}
+                        </small>
                         <blockquote>{{ encounter.context }}</blockquote>
                     </div>
                 </div>

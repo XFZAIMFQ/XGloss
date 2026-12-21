@@ -1,3 +1,4 @@
+import { wordKey, readingKey, type FormOptions } from './lemmatization'
 import { t } from '../i18n'
 import { learningLevels, type LearningLevel, type Word, type WordRating } from './models'
 
@@ -132,7 +133,7 @@ export function tokenize(text: string): Token[] {
         // Identifiers, URLs and paths are excluded as complete lexical units.
         const surrounding = text.slice(Math.max(0, start - 1), end + 1)
         if (/[\d_/@\\]/.test(surrounding)) continue
-        tokens.push({ text: match[0], key: normalizeWord(match[0]), start, end })
+        tokens.push({ text: match[0], key: wordKey(match[0]), start, end })
     }
     return tokens
 }
@@ -141,6 +142,24 @@ export function countTokens(tokens: Token[]): Map<string, number> {
     const counts = new Map<string, number>()
     for (const token of tokens) counts.set(token.key, (counts.get(token.key) ?? 0) + 1)
     return counts
+}
+
+// Keep a real occurrence as the representative so opening a row can locate its original sentence.
+export function groupForms(
+    counts: Map<string, number>,
+    words: ReadonlyMap<string, Word>,
+    options?: FormOptions,
+) {
+    if (!options?.link || !options.enabled) return counts
+    const grouped = new Map<string, number>()
+    const representatives = new Map<string, string>()
+    for (const [key, count] of counts) {
+        const root = readingKey(key, words, options)
+        const row = words.has(root) ? root : (representatives.get(root) ?? key)
+        representatives.set(root, row)
+        grouped.set(row, (grouped.get(row) ?? 0) + count)
+    }
+    return grouped
 }
 
 export function calculateCoverage(counts: Map<string, number>, words: Word[]): Coverage {

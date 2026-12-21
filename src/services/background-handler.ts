@@ -1,3 +1,5 @@
+import { changeSchema } from '../domain/organize'
+import { registerMenus } from './menus'
 import { t } from '../i18n'
 import { browser } from 'wxt/browser'
 import { z } from 'zod'
@@ -11,6 +13,8 @@ import {
     listCollections,
     loadEncounterMeaning,
     saveCollection,
+    undoAddition,
+    organizeForms,
     saveWord,
     toggleCollectionPin,
     updateWord,
@@ -55,7 +59,7 @@ import {
 import { webHostname } from '../platform/web-site'
 import { summarizeActivity } from '../domain/activity'
 import { activeCollectionId, wordCollectionId } from '../domain/collections'
-import { normalizeWord } from '../domain/vocabulary'
+import { wordKey } from '../domain/lemmatization'
 import {
     collectionIdSchema,
     collectionLanguageSchema,
@@ -150,6 +154,7 @@ const privileged = new Set([
     'deleteWord',
     'deleteWords',
     'encounters',
+    'organizeForms',
     'wordDetails',
     'activityCounts',
     'activitiesForDay',
@@ -180,6 +185,7 @@ function toGoogleSyncState(config: GoogleSyncConfig): GoogleSyncState {
     }
 }
 
+const pendingAdditions = new Map<string, ReturnType<typeof setTimeout>>()
 async function scheduleAutoWordbookSync(
     wordText: string,
     state: WordState,
@@ -222,7 +228,7 @@ function activityRange(input: unknown, maxDays: number) {
     return IDBKeyRange.bound(from, to, false, true)
 }
 
-async function notifyChanged(message: { event: string; site?: string }) {
+export async function notifyChanged(message: { event: string; site?: string }) {
     const notifyTabs = async () => {
         const tabs = await browser.tabs.query({})
         await Promise.allSettled(
@@ -239,9 +245,7 @@ async function notifyChanged(message: { event: string; site?: string }) {
 async function appearanceChanged() {
     const value = await preferences()
     setLocale(value.language, browser.i18n.getUILanguage())
-    await browser.contextMenus
-        .update('xgloss-reader', { title: t('background.openPdf') })
-        .catch(() => undefined)
+    await registerMenus(value)
     await notifyChanged({ event: 'appearanceChanged' })
 }
 async function resolveWebSite(sender: Browser.runtime.MessageSender, tabId?: number) {
@@ -426,6 +430,35 @@ async function execute(
     }
     const db = await database
     switch (message.operation) {
+        case 'readingLanguage': {
+            const [id, collections, language] = await Promise.all([
+                loadActiveCollectionId(),
+                listCollections(),
+                loadSourceLanguage(),
+            ])
+            const active =
+                collections.find((c) => c.id === id) ??
+                collections.find((c) => c.id === activeCollectionId(collections))
+            const autoEnglish = active?.language === 'en'
+            return { autoEnglish, english: language === 'en' || (language === 'auto' && autoEnglish) }
+        }
+        case 'cachedForm': {
+            const { text, context } = translationInputSchema.parse(message.input)
+            const [settings, sourceLanguage] = await Promise.all([loadSettings(), loadSourceLanguage()])
+            const key = await translationCacheKey(settings, { text, context, sourceLanguage })
+            const cached = await db.get('translations', key)
+            return cached && 'result' in cached && cached.result.kind === 'meanings'
+                ? (cached.result.form ?? null)
+                : null
+        }
+        case 'organizeForms': {
+            await organizeForms(
+                z.array(changeSchema).min(1).max(200).parse(message.input),
+                (await preferences()).forms,
+            )
+            await notifyChanged({ event: 'vocabularyChanged' })
+            return null
+        }
         case 'words':
             return db.getAll('words')
         case 'collections':
@@ -462,6 +495,7 @@ async function execute(
                 .parse(message.input)
             const saved = await saveCollection(input)
             await notifyChanged({ event: 'vocabularyChanged' })
+            await notifyChanged({ event: 'activeCollectionChanged' })
             return saved
         }
         case 'toggleCollectionPin': {
@@ -491,11 +525,21 @@ async function execute(
                 fallbackCollectionId: result.fallbackCollectionId,
             }
         }
+        case 'undoAddition': {
+            const id = z.string().uuid().parse(message.input)
+            const timer = pendingAdditions.get(id)
+            if (!timer || !(await undoAddition(id))) throw new Error(t('undoExpired'))
+            clearTimeout(timer)
+            pendingAdditions.delete(id)
+            await notifyChanged({ event: 'vocabularyChanged' })
+            return null
+        }
         case 'saveWord': {
             const input = wordRatingSchema
                 .extend({
                     text: z.string().trim().min(1).max(200),
                     source: sourceSchema.optional(),
+                    addOnly: z.boolean().optional(),
                     reviewed: z.boolean().optional(),
                     meaning: savedMeaningSchema.optional(),
                     collectionId: collectionIdSchema.optional(),
@@ -504,13 +548,42 @@ async function execute(
             if (input.state !== 'learning' && input.level !== undefined)
                 throw new Error(t('rating.invalidLevel'))
             const defaultCollectionId = input.collectionId ? undefined : await loadActiveCollectionId()
-            await saveWord(input.text, input.state, input.source, {
+            const existing = await saveWord(input.text, input.state, input.source, {
                 ...input,
                 id: message.requestId,
                 defaultCollectionId,
             })
-            const savedRecord = await db.get('words', normalizeWord(input.text))
-            if (savedRecord) {
+            const savedRecord = await db.get('words', wordKey(input.text))
+            // Let a local undo cancel the addition before handing it to the external sync queue.
+            let undo: string | undefined
+            if (
+                savedRecord &&
+                !existing &&
+                input.addOnly &&
+                input.source &&
+                input.state === 'learning' &&
+                pendingAdditions.size < 128
+            ) {
+                const id = message.requestId
+                undo = id
+                pendingAdditions.set(
+                    id,
+                    setTimeout(() => {
+                        pendingAdditions.delete(id)
+                        void db
+                            .get('words', savedRecord.key)
+                            .then((current) => {
+                                if (current?.updatedAt === savedRecord.updatedAt)
+                                    return scheduleAutoWordbookSync(
+                                        current.text,
+                                        current.state,
+                                        wordCollectionId(current),
+                                    )
+                            })
+                            .catch(() => undefined)
+                    }, 7000),
+                )
+            } else if (savedRecord && !(existing && input.addOnly)) {
                 void scheduleAutoWordbookSync(
                     savedRecord.text,
                     savedRecord.state,
@@ -518,7 +591,9 @@ async function execute(
                 ).catch(() => undefined)
             }
             await notifyChanged({ event: 'vocabularyChanged' })
-            return null
+            return input.addOnly
+                ? { existing: !!existing, text: savedRecord?.text ?? input.text, undo }
+                : null
         }
         case 'updateWord': {
             const input = wordRatingSchema
@@ -806,9 +881,10 @@ async function translate(
     const controller = new AbortController()
     controllers.set(requestKey, controller)
     try {
-        const [settings, defaultSource] = await Promise.all([
+        const [settings, defaultSource, { forms }] = await Promise.all([
             overrideSettings ? Promise.resolve(overrideSettings) : loadSettings(),
             loadSourceLanguage(),
+            preferences(),
         ])
         if (!settings.baseUrl.trim() || !settings.model.trim()) throw new Error(t('translation.configure'))
         const endpoint = completionEndpoint(settings.baseUrl)
@@ -820,7 +896,8 @@ async function translate(
             sourceLanguage: input.sourceLanguage ?? defaultSource,
             targetLanguage: input.targetLanguage ?? settings.targetLanguage,
         }
-        const key = await translationCacheKey(settings, effectiveInput)
+        const askForForm = forms.ai && (forms.enabled || forms.smartCase)
+        const key = await translationCacheKey(settings, effectiveInput, askForForm)
         const db = await database
         const cached = await db.get('translations', key)
         controller.signal.throwIfAborted()
@@ -829,7 +906,7 @@ async function translate(
         if (!ongoing) {
             if (ongoingTranslations.size >= 6) throw new Error(t('translation.busy'))
             const upstream = new AbortController()
-            const result = requestTranslation(settings, effectiveInput, fetch, upstream.signal)
+            const result = requestTranslation(settings, effectiveInput, fetch, upstream.signal, askForForm)
                 .then(async (result) => {
                     await db
                         .put('translations', { key, result, createdAt: Date.now() })

@@ -3,10 +3,13 @@ import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { browser } from 'wxt/browser'
 import { PdfSession, type PdfOutlineEntry } from '../../features/pdf/pdf-session'
-import { appearance, darkSystem } from '../../platform/appearance'
+import { useMenu } from '../../features/reading/use-menu'
+import { selectionActions } from '../../domain/menu'
+import { appearance, darkSystem, readingForms } from '../../platform/appearance'
 import { receiveDocument } from '../../features/pdf/launch'
 import { pickPdf, selectPdf, fileLink, type LocalPdf } from '../../features/pdf/file-access'
-import { normalizeWord } from '../../domain/vocabulary'
+import { tokenize } from '../../domain/vocabulary'
+import { useReadingWords } from '../../features/reading/word-forms'
 import { selectionAnchor } from '../../features/reading/selection-anchor'
 import { pdfSelectionContext } from '../../features/reading/selection-context'
 import { useSpotlight } from '../../features/reading/use-spotlight'
@@ -103,7 +106,9 @@ const pendingSelection = shallowRef<{
 }>()
 const selectedSource = ref<WordSource>({ title: '', url: '', context: '' })
 const words = shallowRef<Word[]>()
-const selectedRating = computed(() => words.value?.find((word) => word.key === normalizeWord(selected.value)))
+const selectedRating = useReadingWords(words, selected, () =>
+    session?.highlight(words.value ?? [], highlighting.value, readingForms.value),
+)
 const counts = shallowRef(new Map<string, number>())
 const panelVisible = ref(false)
 let session: PdfSession | undefined
@@ -116,7 +121,7 @@ let networkController: AbortController | undefined
 let progressTimer: ReturnType<typeof setTimeout> | undefined
 let pendingProgress: ReadingProgress | undefined
 const { highlighting, setSpotlight } = useSpotlight((enabled) => {
-    session?.highlight(words.value ?? [], enabled)
+    session?.highlight(words.value ?? [], enabled, readingForms.value)
 })
 
 async function reloadWords(): Promise<Word[]> {
@@ -124,7 +129,7 @@ async function reloadWords(): Promise<Word[]> {
     const result = await request('words')
     if (generation === refreshing) {
         words.value = result
-        session?.highlight(result, highlighting.value)
+        session?.highlight(result, highlighting.value, readingForms.value)
     }
     return result
 }
@@ -217,7 +222,7 @@ async function open(data: Uint8Array, name: string, source: string, handle?: Loc
         historyReplace(id)
         if (appearance.value.remember) void remember(reader, id, name, source, document.numPages, handle)
         pageChanged(page.value)
-        reader.highlight(words.value ?? [], highlighting.value)
+        reader.highlight(words.value ?? [], highlighting.value, readingForms.value)
         void reader
             .analyze((nextCounts, analyzed, limited) => {
                 if (current !== opening) return
@@ -459,11 +464,8 @@ async function toggleBookmark() {
     }
 }
 
-async function sourceForWord(
-    word: string,
-    number = session?.pageForWord(word) ?? page.value,
-    fallback = '',
-): Promise<WordSource> {
+async function sourceForWord(word: string, selectedPage?: number, fallback = ''): Promise<WordSource> {
+    const number = selectedPage ?? session?.pageForWord(word) ?? page.value
     const source = {
         title: title.value.slice(0, 1000),
         url: sourceUrl.value.slice(0, 8000),
@@ -471,7 +473,10 @@ async function sourceForWord(
         documentId: documentId.value,
     }
     const context = fallback.length > word.length ? fallback : await session?.contextForWord(word, number)
-    return { ...source, context: (context || fallback).slice(0, 3000) }
+    const sentence = (context || fallback).slice(0, 3000)
+    const match =
+        selectedPage === undefined ? tokenize(sentence).find((t) => t.key === word)?.text : undefined
+    return { ...source, context: sentence, original: match !== word ? match : undefined }
 }
 
 async function loadSelectionTrigger() {
@@ -491,8 +496,8 @@ async function select(text: string, position: HTMLElement | Range, number?: numb
         const source = await sourceForWord(text, number, fallback)
         if (current !== selecting) return
         anchor.value = position
-        selectedSource.value = source
-        selected.value = text
+        selectedSource.value = { ...source, original: undefined }
+        selected.value = source.original ?? text
     } catch (reason) {
         if (current === selecting) error.value = errorMessage(reason)
     }
@@ -504,8 +509,53 @@ function openPendingSelection() {
     void select(pending.text, pending.anchor, pending.page, pending.fallback)
 }
 
-function selection() {
-    if (selectionTrigger.value === 'off') return
+const menuPoint = ref<{ x: number; y: number }>()
+const enabledActions = computed(() => selectionActions.filter((a) => appearance.value.menu[a]))
+const { notice, run, undoId, undo } = useMenu(words, (range, text) => {
+    const node = range.startContainer
+    const layer = (node instanceof Element ? node : node.parentElement)?.closest('.textLayer')
+    const item = layer?.closest<HTMLElement>('[data-page-number]')
+    if (!layer || !item || !pages.value?.contains(item)) return
+    const number = Number(item.dataset.pageNumber)
+    const context = pdfSelectionContext(range, text, layer)
+    return {
+        open: (pos) => void select(text, pos, number, context),
+        source: () => sourceForWord(text, number, context),
+    }
+})
+function chooseMenu(action: (typeof selectionActions)[number]) {
+    void run(action)
+    menuPoint.value = undefined
+}
+function dismissMenu(event: KeyboardEvent) {
+    if (event.key === 'Escape' && menuPoint.value) {
+        event.preventDefault()
+        menuPoint.value = undefined
+    }
+}
+watch(menuPoint, (point, _, cleanup) => {
+    if (!point) return
+    window.addEventListener('keydown', dismissMenu, true)
+    cleanup(() => window.removeEventListener('keydown', dismissMenu, true))
+})
+function showMenu(event: MouseEvent) {
+    if (
+        event.shiftKey ||
+        !appearance.value.menu.enabled ||
+        !enabledActions.value.length ||
+        !window.getSelection()?.toString().trim() ||
+        !(event.target instanceof Element) ||
+        !event.target.closest('.textLayer')
+    )
+        return
+    event.preventDefault()
+    menuPoint.value = {
+        x: Math.max(0, Math.min(event.clientX, innerWidth - 220)),
+        y: Math.max(0, Math.min(event.clientY, innerHeight - 260)),
+    }
+}
+function selection(event: MouseEvent | KeyboardEvent) {
+    if ((event instanceof MouseEvent && event.button !== 0) || selectionTrigger.value === 'off') return
     const selection = window.getSelection()
     const text = selection?.toString().trim()
     if (!selection?.rangeCount || !text || text.length > 2000) return
@@ -569,7 +619,7 @@ onMounted(() => {
         session = new PdfSession(container.value, pages.value, pageChanged, (value) => {
             zoom.value = value
         })
-        session.highlight(words.value ?? [], highlighting.value)
+        session.highlight(words.value ?? [], highlighting.value, readingForms.value)
     }
     void refresh()
     void loadSelectionTrigger()
@@ -757,11 +807,33 @@ onBeforeUnmount(() => {
                     class="pdf-scroll"
                     :aria-label="t('pdf.document')"
                     tabindex="0"
+                    @contextmenu="showMenu"
                     @mouseup="selection"
                     @keyup.shift="selection"
                 >
                     <div ref="pages" class="pdfViewer"></div>
                 </div>
+            </div>
+        </div>
+        <div v-if="notice" class="quick-notice" role="status">
+            {{ notice }}
+            <button v-if="undoId" type="button" @click="undo">{{ t('undoAdd') }}</button>
+        </div>
+        <div
+            v-if="menuPoint"
+            class="pdf-menu-screen"
+            @pointerdown.self="menuPoint = undefined"
+            @contextmenu.prevent="menuPoint = undefined"
+        >
+            <div
+                class="pdf-menu"
+                :style="{ left: menuPoint.x + 'px', top: menuPoint.y + 'px' }"
+                @mousedown.prevent
+            >
+                <button v-for="action in enabledActions" :key="action" @click="chooseMenu(action)">
+                    {{ t(action) }}
+                </button>
+                <small>{{ t('nativeMenu') }}</small>
             </div>
         </div>
         <ReadingPanel

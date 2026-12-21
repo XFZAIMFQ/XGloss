@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { appearance, readingLanguage } from '../platform/appearance'
+import { readingWords } from '../features/reading/word-forms'
+import { collectForm, wordKey } from '../domain/lemmatization'
+import { inject, computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import {
     defaultTranslationSettings,
     errorMessage,
@@ -64,6 +67,23 @@ let unsubscribeReading: (() => void) | undefined
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined
 const effectiveSource = computed<SourceLanguage>(
     () => overrideLanguages.value?.sourceLanguage ?? defaultLanguages.value.sourceLanguage,
+)
+const index = inject(readingWords, undefined)
+const custom = ref<string>()
+const suggested = computed(() => {
+    const english =
+        effectiveSource.value === 'en' ||
+        (effectiveSource.value === 'auto' && readingLanguage.value.autoEnglish)
+    if (!props.saveSource || !english || index?.value.has(wordKey(props.text))) return props.text
+    return collectForm(
+        props.text,
+        appearance.value.forms,
+        translation.value?.kind === 'meanings' ? translation.value.form : undefined,
+    )
+})
+const target = computed(() => custom.value?.trim() || suggested.value)
+const targetRating = computed(
+    () => index?.value.get(wordKey(target.value)) ?? (!index ? props.rating : undefined),
 )
 const effectiveTarget = computed(
     () => overrideLanguages.value?.targetLanguage ?? defaultLanguages.value.targetLanguage,
@@ -159,10 +179,10 @@ watch(
         () => props.source.textFragment,
         () => props.saveSource,
     ],
-    async ([text]) => {
-        const source = props.source
+    async () => {
         cancel()
         clearFeedback()
+        custom.value = undefined
         const current = ++generation
         translation.value = undefined
         status.value = ''
@@ -175,16 +195,6 @@ watch(
         loadingSavedMeaning.value = canSave.value && props.saveSource
         overrideLanguages.value = undefined
         langPopoverOpen.value = false
-        if (loadingSavedMeaning.value) {
-            void request('encounterMeaning', { text, source })
-                .then((saved) => {
-                    if (current === generation) previousMeaning.value = saved
-                })
-                .catch(() => undefined)
-                .finally(() => {
-                    if (current === generation) loadingSavedMeaning.value = false
-                })
-        }
         preferredMode ??= request('definitionMode').catch(() => 'simple')
         void preferredMode.then((preference) => {
             if (current === generation) mode.value = preference
@@ -205,6 +215,34 @@ watch(
     { immediate: true },
 )
 
+const saveSource = computed(() =>
+    target.value === props.text ? props.source : { ...props.source, original: props.text },
+)
+watch(
+    [target, saveSource, () => props.saveSource],
+    async ([text, source, enabled], _, cleanup) => {
+        let stale = false
+        cleanup(() => {
+            stale = true
+        })
+        if (!enabled || !canSave.value) {
+            loadingSavedMeaning.value = false
+            return
+        }
+        savedRating.value = undefined
+        previousMeaning.value = undefined
+        loadingSavedMeaning.value = true
+        try {
+            const saved = await request('encounterMeaning', { text, source })
+            if (!stale) previousMeaning.value = saved
+        } catch {
+            return
+        } finally {
+            if (!stale) loadingSavedMeaning.value = false
+        }
+    },
+    { immediate: true },
+)
 async function save(rating: WordRating, options?: { meaning?: string; statusText?: string }) {
     if (saving.value) return
     const current = generation
@@ -213,9 +251,9 @@ async function save(rating: WordRating, options?: { meaning?: string; statusText
     saving.value = true
     try {
         await request('saveWord', {
-            text: props.text,
+            text: target.value,
             ...normalized,
-            source: props.saveSource ? props.source : undefined,
+            source: props.saveSource ? saveSource.value : undefined,
             meaning,
         })
         emit('saved')
@@ -235,7 +273,7 @@ async function save(rating: WordRating, options?: { meaning?: string; statusText
 
 function chooseMeaning(meaning: string) {
     selectedMeaning.value = meaning
-    const activeRating = savedRating.value ?? props.rating
+    const activeRating = savedRating.value ?? targetRating.value
     if (!canSave.value || !activeRating || saving.value || loadingSavedMeaning.value) return
     if (meaning === previousMeaning.value) return
     void save(activeRating, {
@@ -386,6 +424,20 @@ onBeforeUnmount(() => {
             </div>
         </header>
         <div class="word-card-content" aria-live="polite">
+            <div v-if="canSave && suggested !== text" class="form-choice">
+                <label>
+                    {{ t('saveAs') }}
+                    <input
+                        :value="custom ?? suggested"
+                        maxlength="200"
+                        :disabled="saving"
+                        @change="custom = ($event.target as HTMLInputElement).value.trim() || undefined"
+                    />
+                </label>
+                <button type="button" :disabled="saving" @click="custom = target === text ? undefined : text">
+                    {{ t(target === text ? 'useForm' : 'useOriginal') }}
+                </button>
+            </div>
             <p v-if="lookingUp" class="definition muted" role="status">
                 {{ passage ? t('card.translating') : t('card.lookingUp') }}
             </p>
@@ -437,7 +489,7 @@ onBeforeUnmount(() => {
             <WordRatingControls
                 v-if="canSave"
                 :word="text"
-                :rating="savedRating ?? rating"
+                :rating="savedRating ?? targetRating"
                 :busy="saving || lookingUp || loadingSavedMeaning"
                 @rate="save"
             />

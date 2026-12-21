@@ -1,3 +1,4 @@
+import { hintSchema } from './lemmatization'
 import { t } from '../i18n'
 import { z } from 'zod'
 
@@ -104,6 +105,7 @@ export const wordSchema = wordRatingSchema.extend({
     key: z.string().min(1).max(200),
     text: z.string().min(1).max(200),
     updatedAt: z.number().finite(),
+    otherMeanings: z.array(savedMeaningSchema).max(200).optional(),
     meaning: savedMeaningSchema.optional(),
     collectionId: collectionIdSchema.optional(),
 })
@@ -114,6 +116,7 @@ export const sourceSchema = z.object({
     context: z.string().max(3000),
     page: z.number().int().positive().optional(),
     documentId: z.string().max(500).optional(),
+    original: z.string().min(1).max(200).optional(),
     textFragment: z.string().max(1000).optional(),
 })
 export type WordSource = z.infer<typeof sourceSchema>
@@ -203,6 +206,7 @@ export type TranslationInput = z.infer<typeof translationInputSchema>
 export const translationResultSchema = z.discriminatedUnion('kind', [
     z.object({
         kind: z.literal('meanings'),
+        form: hintSchema.optional().catch(undefined),
         meanings: z
             .array(
                 z.object({

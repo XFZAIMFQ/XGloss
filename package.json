@@ -3,7 +3,7 @@
     "description": "Local-first vocabulary learning for the web",
     "license": "MIT",
     "private": true,
-    "version": "1.1.0",
+    "version": "1.2.0",
     "type": "module",
     "engines": {
         "node": ">=24"
@@ -46,6 +46,7 @@
         "typescript-eslint": "^8.48.0",
         "vitest": "^5.1.0",
         "vue-tsc": "^3.1.5",
+        "wink-lexicon": "2.2.0",
         "wxt": "0.21.5"
     }
 }

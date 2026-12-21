@@ -27,6 +27,22 @@ function responseWith(content: string) {
 }
 
 describe('OpenAI-compatible translation', () => {
+    it('keeps validated optional form hints and partitions opt-out cache entries', async () => {
+        const form = { lemma: 'register', preserveCase: false, inflection: 'none' }
+        const result = await requestTranslation(
+            settings,
+            word,
+            responseWith(JSON.stringify({ ...meanings, form })),
+        )
+        expect(result).toEqual({ ...meanings, form })
+        expect(await translationCacheKey(settings, word, false)).not.toBe(
+            await translationCacheKey(settings, word, true),
+        )
+        const fetcher = responseWith(JSON.stringify(meanings))
+        await requestTranslation(settings, word, fetcher, undefined, false)
+        expect(JSON.stringify(fetcher.mock.calls)).not.toContain('inflection')
+    })
+
     it('requests ranked candidates with the source sentence and retains their order', async () => {
         const fetcher = responseWith(JSON.stringify(meanings))
         expect(await requestTranslation(settings, word, fetcher)).toEqual(meanings)

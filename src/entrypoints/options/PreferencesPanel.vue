@@ -12,6 +12,13 @@ import { Globe, Sun, Moon, Monitor, Check } from '@lucide/vue'
 const saving = ref(false),
     error = ref(''),
     saved = ref(false)
+const sections = ['forms', 'menu'] as const
+function changeFlag(section: (typeof sections)[number], field: string, value: boolean) {
+    const options = appearance.value[section]
+    void change({
+        [section]: { ...options, [field]: !value },
+    })
+}
 const themes = [
     { id: 'auto', icon: Monitor },
     { id: 'light', icon: Sun },
@@ -136,6 +143,28 @@ async function change(patch?: Partial<Preferences>) {
             <button :disabled="saving" @click="change()">{{ t('recent.clear') }}</button>
         </div>
     </div>
+    <template v-for="section in sections" :key="section">
+        <div class="settings-pane-header pdf-settings">
+            <h2>{{ t(section) }}</h2>
+        </div>
+        <div class="settings-split-list">
+            <label v-for="(value, field) in appearance[section]" :key="field" class="settings-split-row">
+                {{ t(field === 'enabled' ? (section === 'forms' ? 'enableForms' : 'enableMenu') : field) }}
+                <input
+                    type="checkbox"
+                    :checked="value"
+                    :disabled="
+                        saving ||
+                        (section === 'menu' && field !== 'enabled' && !appearance.menu.enabled) ||
+                        (section === 'forms' &&
+                            !['enabled', 'smartCase', 'ai'].includes(field) &&
+                            !appearance.forms.enabled)
+                    "
+                    @change="changeFlag(section, field, value)"
+                />
+            </label>
+        </div>
+    </template>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 </template>
 <style scoped>

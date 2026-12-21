@@ -1,5 +1,11 @@
 # Implementation Status & Verification Log
 
+## 2026-12-20 English word forms and context menus
+
+- Node 24.13.0 passed typecheck, lint, 138 unit tests and the production build. Cases include inflections, protected names, ambiguous nouns and verbs, invalid model hints, grouping and exact matches, case-sensitive backups, duplicate additions, undo guards, merge rollback, retained meanings and activity references.
+- The isolated Chromium smoke suite passed with a 2,000-paragraph article and a 300-page PDF. The suite observed 344 web highlight ranges at its sampling point. It exercised the English form switch, the word card's original-form override, quick add with automatic selection disabled, undo, repeat add on a known word, the PDF text-layer menu and an English collection cleanup with a JSON download.
+- The web test sent the same tab message as the extension menu. The PDF test dispatched a contextmenu event and clicked the rendered command. Native Chrome menu interaction, real model judgement, external wordbook accounts and Drive round trips were not tested. No corpus accuracy, latency or sustained memory claim follows from these fixtures.
+
 ## 2026-12-16 Workspace backups, appearance and recent PDFs
 
 - Verified typecheck, lint, 56 unit tests, production build and the Chromium smoke suite with the 300-page fixture. Browser coverage includes changing the interface language and theme across tabs, importing a portable ZIP backup in merge mode, denying snapshot access from Library, pinning and clearing PDF history while retaining progress, and reopening a file handle after reload.

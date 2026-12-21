@@ -168,6 +168,13 @@ try {
     await options.getByRole('combobox', { name: '默认释义' }).click()
     await options.getByRole('option', { name: '简洁' }).click()
     await options.getByText('词卡显示偏好已保存', { exact: true }).waitFor()
+    const formToggle = options.getByRole('checkbox', { name: '智能词形还原', exact: true })
+    await formToggle.uncheck()
+    await options.getByRole('checkbox', { name: /名词复数/, disabled: true }).waitFor()
+    await options.getByRole('checkbox', { name: '智能词形还原', disabled: false }).waitFor()
+    assert.equal(await options.getByRole('checkbox', { name: /普通单词转小写/ }).isChecked(), true)
+    await formToggle.check()
+    await options.getByRole('checkbox', { name: /名词复数/, disabled: false }).waitFor()
     const concurrent = await options.evaluate(async () => {
         const translate = () =>
             chrome.runtime.sendMessage({
@@ -1230,6 +1237,88 @@ try {
     await local.reload()
     await local.locator('.textLayer span').first().waitFor()
     assert.equal((await local.locator('.document-title').textContent()).trim(), 'saved.pdf')
+
+    // Exercise the same tab message as the browser context menu, with automatic lookup off.
+    async function operation(operation, input) {
+        const result = await options.evaluate(
+            ([operation, input]) =>
+                chrome.runtime.sendMessage({
+                    channel: 'xgloss',
+                    operation,
+                    input,
+                    requestId: crypto.randomUUID(),
+                }),
+            [operation, input],
+        )
+        assert.ok(result.ok, result.error)
+        return result.value
+    }
+    await operation('setActiveCollection', 'en')
+    await operation('setSelectionTrigger', 'off')
+    const formPage = await context.newPage()
+    await formPage.goto(origin + '/forms')
+    await formPage.locator('#xgloss-root').waitFor({ state: 'attached' })
+    await formPage.locator('.reading-trigger').waitFor()
+    await formPage.evaluate(() => {
+        const span = document.createElement('span')
+        span.textContent = 'Ways'
+        document.querySelector('main').prepend(span)
+        window.getSelection().selectAllChildren(span)
+    })
+    const menu = async (action) =>
+        worker.evaluate(
+            async ([url, action]) => {
+                const tab = (await chrome.tabs.query({})).find((tab) => tab.url === url)
+                await chrome.tabs.sendMessage(
+                    tab.id,
+                    { event: 'readingMenu', action, text: 'Ways' },
+                    { frameId: 0 },
+                )
+            },
+            [formPage.url(), action],
+        )
+    await menu('lookup')
+    const choice = formPage.locator('.form-choice')
+    await choice.waitFor()
+    assert.equal(await choice.locator('input').inputValue(), 'way')
+    await choice.getByText('Keep original').click()
+    assert.equal(await choice.locator('input').inputValue(), 'Ways')
+    await formPage.keyboard.press('Escape')
+    await formPage.evaluate(() =>
+        window.getSelection().selectAllChildren(document.querySelector('main span')),
+    )
+    await menu('add')
+    await formPage.locator('.quick-notice').filter({ hasText: 'Saved way' }).waitFor()
+    await formPage.locator('.quick-notice').getByText('Undo', { exact: true }).click()
+    await formPage.getByText('Addition undone', { exact: true }).waitFor()
+    assert.ok(!(await operation('words')).some((w) => w.key === 'way'))
+    await operation('saveWord', { text: 'way', state: 'known' })
+    await formPage.evaluate(() =>
+        window.getSelection().selectAllChildren(document.querySelector('main span')),
+    )
+    await menu('add')
+    await formPage.locator('.quick-notice').filter({ hasText: 'already saved' }).waitFor()
+    const result = await operation('export')
+    assert.equal(result.words.find((w) => w.key === 'way').state, 'known')
+    assert.ok(result.encounters.some((e) => e.wordKey === 'way' && e.original === 'Ways'))
+    await local
+        .locator('.textLayer span')
+        .first()
+        .evaluate((span) => {
+            window.getSelection().selectAllChildren(span)
+            span.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+        })
+    await local.locator('.pdf-menu').getByText('Add to vocabulary').click()
+    await local.locator('.quick-notice').waitFor()
+    await operation('saveWord', { text: 'countries', state: 'learning', collectionId: 'en' })
+    await library.goto('chrome-extension://' + id + '/library.html#collection/en')
+    await library.getByRole('button', { name: 'Organize word forms' }).click()
+    await library.locator('.modal label').filter({ hasText: 'countries' }).waitFor()
+    const before = library.waitForEvent('download')
+    await library.getByRole('button', { name: /Back up and organize/ }).click()
+    assert.equal((await before).suggestedFilename(), 'xgloss-before-organizing.json')
+    await library.locator('.modal').waitFor({ state: 'detached' })
+    assert.ok((await operation('words')).some((w) => w.text === 'country'))
     assert.deepEqual(errors, [])
     console.log(
         JSON.stringify(

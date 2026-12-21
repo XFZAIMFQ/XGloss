@@ -545,3 +545,30 @@
         width: 40px;
     }
 }
+
+.pdf-menu-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483646;
+}
+.pdf-menu {
+    position: absolute;
+    display: grid;
+    padding: 6px;
+    max-height: 95vh;
+    overflow: auto;
+    width: 210px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: 0 8px 28px #0003;
+}
+.pdf-menu button {
+    border: 0;
+    justify-content: flex-start;
+    box-shadow: none;
+}
+.pdf-menu small {
+    color: var(--muted);
+    padding: 6px;
+}

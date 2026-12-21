@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { useMenu } from '../reading/use-menu'
+import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import FloatingWordCard from '../../components/FloatingWordCard.vue'
 import ReadingPanel from '../../components/ReadingPanel.vue'
 import SelectionTriggerIcon from '../../components/SelectionTriggerIcon.vue'
-import { normalizeWord } from '../../domain/vocabulary'
+import { readingForms } from '../../platform/appearance'
+import { useReadingWords } from '../../features/reading/word-forms'
+import { wordKey } from '../../domain/lemmatization'
 import { stripTextFragment } from '../../domain/text-fragment'
 import {
     errorMessage,
@@ -34,7 +37,9 @@ const pendingSelection = shallowRef<{
 }>()
 const sourceId = ref(location.pathname + location.search)
 const webAnalysisScope = ref<WebAnalysisScope>('main')
-const rating = computed(() => words.value?.find((word) => word.key === normalizeWord(selected.value)))
+const rating = useReadingWords(words, selected, () =>
+    analyzer?.setWords(words.value ?? [], readingForms.value),
+)
 let analyzer: PageAnalyzer | undefined
 let activeRoot: HTMLElement | undefined
 let activeLocation = ''
@@ -47,12 +52,34 @@ let unsubscribeReading: (() => void) | undefined
 let refreshing = 0
 const { highlighting, setSpotlight } = useSpotlight((enabled) => analyzer?.setHighlight(enabled))
 
+const showPanel = ref(true)
+const { notice, undoId, undo } = useMenu(
+    words,
+    (range, text) => {
+        const parent = range.startContainer.parentElement
+        if (!parent || parent.closest('input,textarea,[contenteditable],#xgloss-root')) return
+        const { context, textFragment } = selectionContextWithFragment(range, text)
+        return {
+            open: (pos) => select(text, pos, context, textFragment),
+            source: () => ({
+                title: document.title.slice(0, 1000),
+                url: stripTextFragment(location.href).slice(0, 8000),
+                context: context.slice(0, 3000),
+                textFragment,
+            }),
+        }
+    },
+    (action) => {
+        if (action === 'panelToggle') showPanel.value = !showPanel.value
+        else void setSpotlight(!highlighting.value).catch((reason) => (status.value = errorMessage(reason)))
+    },
+)
 async function reloadWords(): Promise<Word[]> {
     const generation = ++refreshing
     const result = await request('words')
     if (generation === refreshing) {
         words.value = result
-        analyzer?.setWords(result)
+        analyzer?.setWords(result, readingForms.value)
     }
     return result
 }
@@ -70,6 +97,7 @@ function sourceForWord(word: string): WordSource {
         url: stripTextFragment(location.href).slice(0, 8000),
         context: (snippet?.context ?? '').slice(0, 3000),
         textFragment: snippet?.textFragment,
+        original: snippet?.original,
     }
 }
 async function loadSelectionTrigger() {
@@ -111,7 +139,7 @@ function startAnalyzer(root: HTMLElement, scope: WebAnalysisScope, locationKey: 
         },
         { includeChrome: scope === 'full' },
     )
-    if (words.value) analyzer.setWords(words.value)
+    if (words.value) analyzer.setWords(words.value, readingForms.value)
     analyzer.setHighlight(highlighting.value)
     analyzer.start()
 }
@@ -139,10 +167,9 @@ function scheduleReconcile() {
 }
 function select(text: string, position: HTMLElement | Range, context = '', textFragment?: string) {
     pendingSelection.value = undefined
-    selected.value = text
     anchor.value = position
-    const fallback =
-        !context || !textFragment ? analyzer?.sourceSnippetForWord(normalizeWord(text)) : undefined
+    const fallback = !context || !textFragment ? analyzer?.sourceSnippetForWord(wordKey(text)) : undefined
+    selected.value = position instanceof HTMLElement ? (fallback?.original ?? text) : text
     source.value = {
         title: document.title.slice(0, 1000),
         url: stripTextFragment(location.href).slice(0, 8000),
@@ -156,6 +183,7 @@ function openPendingSelection() {
     select(pending.text, pending.anchor, pending.context, pending.textFragment)
 }
 function selection(event: MouseEvent | KeyboardEvent) {
+    if (event instanceof MouseEvent && event.button !== 0) return
     if (
         event.composedPath().some((element) => element instanceof HTMLElement && element.id === 'xgloss-root')
     )
@@ -237,7 +265,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+    <div v-if="notice" class="quick-notice" role="status">
+        {{ notice }}
+        <button v-if="undoId" type="button" @click="undo">{{ t('undoAdd') }}</button>
+    </div>
     <ReadingPanel
+        v-if="showPanel"
         :source-id="sourceId"
         :source-for-word="sourceForWord"
         :words="words"

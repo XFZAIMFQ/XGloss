@@ -1,4 +1,6 @@
 import 'fake-indexeddb/auto'
+import { defaultForms } from '../src/domain/lemmatization'
+import { proposeChanges } from '../src/domain/organize'
 import { openDB } from 'idb'
 import { beforeEach, describe, expect, it } from 'vitest'
 
@@ -24,6 +26,8 @@ legacy.close()
 
 const { database } = await import('../src/data/database')
 const {
+    undoAddition,
+    organizeForms,
     deleteCollection,
     deleteWord,
     deleteWords,
@@ -86,6 +90,59 @@ describe('persistent vocabulary', () => {
         await db.clear('encounters')
         await db.clear('activities')
         await db.clear('collections')
+    })
+    it('undo never deletes a changed word or a second encounter', async () => {
+        const id = crypto.randomUUID()
+        const source = { url: '', title: 'doc', context: 'A dog' }
+        await saveWord('dog', 'learning', source, { id, addOnly: true })
+        await saveWord('dog', 'learning', { ...source, context: 'The dog' }, { addOnly: true })
+        expect(await undoAddition(id)).toBe(false)
+        await saveWord('dog', 'known')
+        expect(await undoAddition(id)).toBe(false)
+        expect((await exportVocabulary()).words[0]?.state).toBe('known')
+    })
+    it('quick add preserves existing ratings, collection, meaning and original contexts', async () => {
+        const source = { title: 'doc', url: '', context: 'Multiple ways', original: 'ways' }
+        await saveWord('way', 'known', undefined, { meaning: '方法' })
+        expect(await saveWord('way', 'learning', source, { addOnly: true, level: 1 })).toBe(true)
+        const backup = await exportVocabulary()
+        expect(backup.activities).toHaveLength(1)
+        expect(backup.words[0]).toMatchObject({ state: 'known', meaning: '方法' })
+        expect(backup.encounters[0]).toMatchObject({ original: 'ways', wordKey: 'way' })
+    })
+    it('merges historical forms atomically and retains ratings, glosses, contexts and activities', async () => {
+        const source = { title: 'doc', url: '', context: 'way and Ways' }
+        await saveWord('way', 'known', source, { meaning: '方式' })
+        await saveWord('Ways', 'learning', source, { meaning: '道路' })
+        await saveWord('went', 'learning')
+        const backup = await exportVocabulary()
+        const preview = proposeChanges(backup.words, 'en', defaultForms)
+        expect(preview).toHaveLength(2)
+        await expect(
+            organizeForms(
+                [...preview, { ...preview[0]!, from: { ...preview[0]!.from, key: 'stale' } }],
+                defaultForms,
+            ),
+        ).rejects.toThrow()
+        expect(await exportVocabulary()).toEqual(backup)
+        await organizeForms(preview, defaultForms)
+        await saveWord('way', 'learning', undefined, { level: 3 })
+        const result = await exportVocabulary()
+        expect(result.words).toHaveLength(2)
+        expect(result.words.find((w) => w.key === 'way')).toMatchObject({
+            meaning: '方式',
+            otherMeanings: ['道路'],
+        })
+        expect(result.encounters).toHaveLength(2)
+        expect(result.activities.every((a) => ['way', 'go'].includes(a.wordKey))).toBe(true)
+        expect(await loadEncounterMeaning('way', { ...source, original: 'Ways' })).toBe('道路')
+    })
+    it('distinguishes US and us in backups', async () => {
+        await saveWord('US', 'known')
+        await saveWord('us', 'learning')
+        const data = await exportVocabulary()
+        expect(data.words).toHaveLength(2)
+        await importVocabulary(data)
     })
     it('deduplicates repeated encounters and updates state', async () => {
         const source = { title: 'Document', url: 'https://example.com', context: 'hardware register' }

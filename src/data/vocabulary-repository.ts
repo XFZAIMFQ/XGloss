@@ -22,10 +22,17 @@ import {
     sortCollections,
     wordCollectionId,
 } from '../domain/collections'
-import { normalizeWord } from '../domain/vocabulary'
+import type { FormChange } from '../domain/organize'
+import { collectForm, type FormOptions, wordKey, validKey } from '../domain/lemmatization'
 
 function encounterId(key: string, source: WordSource): string {
-    return JSON.stringify([key, source.documentId ?? source.url, source.page ?? 0, source.context])
+    return JSON.stringify([
+        key,
+        source.documentId ?? source.url,
+        source.page ?? 0,
+        source.context,
+        ...(source.original ? [source.original] : []),
+    ])
 }
 
 export async function listCollections(): Promise<VocabularyCollection[]> {
@@ -166,7 +173,7 @@ export async function deleteCollection(rawInput: DeleteCollectionInput): Promise
 
 export async function loadEncounterMeaning(text: string, source: WordSource) {
     const db = await database
-    return (await db.get('encounters', encounterId(normalizeWord(text), source)))?.meaning
+    return (await db.get('encounters', encounterId(wordKey(text), source)))?.meaning
 }
 
 export async function saveWord(
@@ -175,14 +182,15 @@ export async function saveWord(
     source?: WordSource,
     options?: {
         level?: LearningLevel
+        addOnly?: boolean
         reviewed?: boolean
         id?: string
         meaning?: string
         collectionId?: string
         defaultCollectionId?: string
     },
-): Promise<void> {
-    const key = normalizeWord(text)
+) {
+    const key = wordKey(text)
     if (!key || key.length > 200) throw new Error(t('backup.length'))
     const db = await database
     const tx = db.transaction(['words', 'encounters', 'activities', 'collections'], 'readwrite')
@@ -191,9 +199,13 @@ export async function saveWord(
     const id = options?.id ?? crypto.randomUUID()
     if (await activities.getKey(id)) {
         await tx.done
-        return
+        return true
     }
     const previous = await words.get(key)
+    if (options?.addOnly && previous) {
+        state = previous.state
+        options = { level: previous.level }
+    }
     const now = Date.now()
     const level = state === 'learning' ? (options?.level ?? previous?.level ?? 1) : undefined
     const rating = { state, level }
@@ -211,6 +223,7 @@ export async function saveWord(
         await words.put({
             key,
             text: previous?.text ?? text.trim(),
+            otherMeanings: previous?.otherMeanings,
             ...rating,
             meaning,
             collectionId,
@@ -239,6 +252,28 @@ export async function saveWord(
         })
     }
     await tx.done
+    return !!previous
+}
+
+// The worker only issues undo handles for freshly created, unmodified quick additions.
+export async function undoAddition(id: string) {
+    const db = await database
+    const tx = db.transaction(['words', 'encounters', 'activities'], 'readwrite')
+    const activities = tx.objectStore('activities')
+    const added = await activities.get(id)
+    if (added?.kind !== 'added' || Date.now() - added.createdAt > 8000) return false
+    const key = added.wordKey
+    const word = await tx.objectStore('words').get(key)
+    if (!word || word.updatedAt !== added.createdAt || word.state !== 'learning' || word.level !== 1)
+        return false
+    const encounters = tx.objectStore('encounters')
+    const rows = await encounters.index('wordKey').getAll(key, 2)
+    if (rows.length !== 1 || rows[0]!.createdAt !== added.createdAt) return false
+    await encounters.delete(rows[0]!.id)
+    await activities.delete(id)
+    await tx.objectStore('words').delete(key)
+    await tx.done
+    return true
 }
 
 export async function updateWord(input: {
@@ -249,7 +284,7 @@ export async function updateWord(input: {
     level?: LearningLevel
     collectionId?: string
 }): Promise<Word> {
-    const newKey = normalizeWord(input.text)
+    const newKey = wordKey(input.text)
     if (!newKey || newKey.length > 200) throw new Error(t('backup.length'))
     if (input.state !== 'learning' && input.level !== undefined) throw new Error(t('rating.invalidLevel'))
     const db = await database
@@ -267,6 +302,7 @@ export async function updateWord(input: {
     const collectionId = input.collectionId ?? previous.collectionId ?? defaultCollectionId
     const now = Date.now()
     const updated: Word = {
+        otherMeanings: previous.otherMeanings,
         key: newKey,
         text: input.text.trim(),
         state: input.state,
@@ -351,6 +387,96 @@ export async function deleteWords(keys: readonly string[]): Promise<number> {
     return deleted
 }
 
+export async function organizeForms(changes: FormChange[], options: FormOptions) {
+    const db = await database
+    const tx = db.transaction(['words', 'encounters', 'activities', 'collections'], 'readwrite')
+    const words = tx.objectStore('words')
+    const encounters = tx.objectStore('encounters')
+    const targets = new Set<string>()
+    const moved = new Map<string, string>()
+    const originals = new Map<string, Word>()
+    const sources = new Set(changes.map((c) => c.from.key))
+    const fail = () => {
+        throw new Error(t('staleForms'))
+    }
+    try {
+        for (const { from, existing, text } of changes) {
+            const key = wordKey(text)
+            const book = wordCollectionId(from)
+            const current = await words.get(from.key)
+            const previous = key === from.key ? undefined : await words.get(key)
+            if (
+                sources.size !== changes.length ||
+                targets.has(key) ||
+                (key !== from.key && sources.has(key)) ||
+                !current ||
+                current.updatedAt !== from.updatedAt ||
+                current.text !== from.text ||
+                wordCollectionId(current) !== book ||
+                (await tx.objectStore('collections').get(book))?.language !== 'en' ||
+                collectForm(current.text, options) !== text ||
+                previous?.updatedAt !== existing?.updatedAt ||
+                previous?.key !== existing?.key ||
+                (previous && wordCollectionId(previous) !== book)
+            )
+                throw new Error(t('staleForms'))
+            targets.add(key)
+            originals.set(from.key, current)
+            const main = previous ?? current
+            const meaning = main.meaning ?? current.meaning
+            const others = [
+                ...new Set(
+                    [...(main.otherMeanings ?? []), ...(current.otherMeanings ?? []), current.meaning].filter(
+                        (m): m is string => !!m && m !== meaning,
+                    ),
+                ),
+            ]
+            if (others.length > 200) fail()
+            if (from.key !== key) {
+                await words.delete(from.key)
+                moved.set(from.key, key)
+            }
+            await words.put({
+                ...main,
+                text: previous?.text ?? text,
+                key,
+                meaning,
+                otherMeanings: others.length ? others : undefined,
+                updatedAt: Date.now(),
+            })
+        }
+        for (const [old, word] of originals) {
+            const key = moved.get(old) ?? old
+            for (const item of await encounters.index('wordKey').getAll(old)) {
+                const next = { ...item, original: item.original ?? word.text, wordKey: key }
+                const id = encounterId(key, next)
+                if (id !== item.id) {
+                    await encounters.delete(item.id)
+                    next.id = (await encounters.getKey(id)) ? crypto.randomUUID() : id
+                }
+                await encounters.put(next)
+            }
+        }
+        if (moved.size) {
+            let cursor = await tx.objectStore('activities').openCursor()
+            while (cursor) {
+                const wordKey = moved.get(cursor.value.wordKey)
+                if (wordKey) await cursor.update({ ...cursor.value, wordKey })
+                cursor = await cursor.continue()
+            }
+        }
+        await tx.done
+    } catch (error) {
+        try {
+            tx.abort()
+        } catch {
+            /* Already aborted by IndexedDB. */
+        }
+        await tx.done.catch(() => undefined)
+        throw error
+    }
+}
+
 export async function exportVocabulary(): Promise<Extract<Backup, { version: 2 }>> {
     const collections = await listCollections()
     const db = await database
@@ -367,7 +493,7 @@ export async function exportVocabulary(): Promise<Extract<Backup, { version: 2 }
 export async function importVocabulary(input: unknown): Promise<number> {
     const backup = backupSchema.parse(input)
     const keys = new Set(backup.words.map((word) => word.key))
-    if (backup.words.some((word) => normalizeWord(word.text) !== word.key)) {
+    if (backup.words.some((word) => !validKey(word))) {
         throw new Error(t('backup.invalidKey'))
     }
     if (backup.encounters.some((encounter) => !keys.has(encounter.wordKey))) {

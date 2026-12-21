@@ -678,6 +678,26 @@ blockquote {
     white-space: nowrap;
 }
 
+.form-choice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--muted);
+}
+.form-choice input {
+    max-width: 110px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+}
+.form-choice button {
+    font-size: 12px;
+    padding: 4px 7px;
+}
 .word-card-content {
     min-height: 0;
     padding: 2px 1px;
@@ -1099,4 +1119,22 @@ blockquote {
 :root[data-xg-theme='dark'] .primary,
 :host([data-xg-theme='dark']) .primary {
     color: #18200e;
+}
+
+.quick-notice {
+    position: fixed;
+    bottom: 32px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2147483647;
+    background: var(--ink);
+    color: var(--surface);
+    border-radius: 12px;
+    padding: 12px 20px;
+    box-shadow: 0 5px 24px #0003;
+    overflow-wrap: anywhere;
+}
+.quick-notice button {
+    margin-left: 10px;
+    padding: 4px 10px;
 }

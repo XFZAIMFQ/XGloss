@@ -11,9 +11,11 @@ import {
     webAnalysisScopeSchema,
     wordbookProfileSchema,
 } from './models'
-import { normalizeWord } from './vocabulary'
+import { validKey, formSchema, menuSchema } from './lemmatization'
 
 export const preferencesSchema = z.object({
+    forms: formSchema.prefault({}),
+    menu: menuSchema.prefault({}),
     language: z.enum(['auto', 'zh-CN', 'zh-TW', 'en']).default('auto'),
     theme: z.enum(['auto', 'light', 'dark']).default('auto'),
     readerTheme: z.enum(['auto', 'light', 'dark']).default('dark'),
@@ -111,7 +113,7 @@ export const workspaceSchema = z
         const keys = new Set(v.words.map((w) => w.key))
         return (
             keys.size === v.words.length &&
-            v.words.every((w) => normalizeWord(w.text) === w.key) &&
+            v.words.every(validKey) &&
             v.encounters.every((e) => keys.has(e.wordKey)) &&
             v.activities.every((a) => keys.has(a.wordKey)) &&
             (credentials ||

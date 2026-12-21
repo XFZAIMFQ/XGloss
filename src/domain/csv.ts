@@ -1,5 +1,5 @@
 import { t } from '../i18n'
-import { normalizeWord } from './vocabulary'
+import { wordKey } from './lemmatization'
 import {
     learningLevelSchema,
     savedMeaningSchema,
@@ -66,7 +66,7 @@ export function parseWordCsv(text: string, collectionId?: string): Backup {
         // Reverse the spreadsheet formula protection used by our CSV exporter.
         if (/^'[=+@-]/.test(text)) text = text.slice(1)
         if (text.length > 200) throw new Error(t('csv.length'))
-        const key = normalizeWord(text)
+        const key = wordKey(text)
         let state: WordState
         let level: LearningLevel | undefined
         if (stateColumn >= 0) {

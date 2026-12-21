@@ -1,3 +1,4 @@
+import { readingKey, wordKey, type FormOptions } from '../../domain/lemmatization'
 import { t } from '../../i18n'
 import {
     AnnotationEditorType,
@@ -9,13 +10,7 @@ import {
 } from 'pdfjs-dist'
 import { EventBus, PDFLinkService, PDFViewer, ScrollMode, SpreadMode } from 'pdfjs-dist/web/pdf_viewer.mjs'
 import { browser } from 'wxt/browser'
-import {
-    contextAround,
-    highlightKind,
-    highlightKinds,
-    normalizeWord,
-    tokenize,
-} from '../../domain/vocabulary'
+import { contextAround, highlightKind, highlightKinds, tokenize } from '../../domain/vocabulary'
 import type { Word } from '../../domain/models'
 
 GlobalWorkerOptions.workerSrc = new URL('pdf/worker.mjs', browser.runtime.getURL('/')).href
@@ -55,6 +50,7 @@ export class PdfSession {
     private readonly links = new PDFLinkService({ eventBus: this.events, ignoreDestinationZoom: true })
     private readonly viewer: PDFViewer
     private firstPages = new Map<string, number>()
+    private forms?: FormOptions
     private words = new Map<string, Word>()
     private highlighting = true
     private paintFrame = 0
@@ -289,7 +285,7 @@ export class PdfSession {
     }
 
     pageForWord(word: string): number | undefined {
-        return this.firstPages.get(normalizeWord(word))
+        return this.firstPages.get(wordKey(word))
     }
 
     async contextForWord(word: string, page: number): Promise<string> {
@@ -314,7 +310,8 @@ export class PdfSession {
         return contextAround(await pending, word)
     }
 
-    highlight(words: Word[], enabled: boolean) {
+    highlight(words: Word[], enabled: boolean, forms?: FormOptions) {
+        this.forms = forms
         this.words = new Map(words.map((word) => [word.key, word]))
         this.highlighting = enabled
         this.scheduleHighlights()
@@ -353,7 +350,7 @@ export class PdfSession {
                 characters += text.length
                 if (text === ' ') continue
                 for (const token of tokenize(text)) {
-                    const kind = highlightKind(this.words.get(token.key))
+                    const kind = highlightKind(this.words.get(readingKey(token.key, this.words, this.forms)))
                     if (!kind) continue
                     if (ranges++ >= highlightBudget) break pages
                     const range = new Range()

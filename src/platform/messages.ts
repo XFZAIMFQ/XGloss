@@ -42,16 +42,24 @@ export interface Operations {
     pdfCover: { input: { id: string; cover: string }; output: null }
     pdfView: { input: { id: string; view: RecentPdf['view'] }; output: null }
     editHistory: { input: { action: 'clear' | 'remove' | 'pin'; id?: string }; output: null }
+    readingLanguage: { input: undefined; output: { english: boolean; autoEnglish: boolean } }
+    cachedForm: {
+        input: { text: string; context: string }
+        output: import('../domain/lemmatization').FormHint | null
+    }
+    organizeForms: { input: import('../domain/organize').FormChange[]; output: null }
     words: { input: undefined; output: Word[] }
+    undoAddition: { input: string; output: null }
     saveWord: {
         input: WordRating & {
             text: string
             source?: WordSource
+            addOnly?: boolean
             reviewed?: boolean
             meaning?: string
             collectionId?: string
         }
-        output: null
+        output: { existing: boolean; text: string; undo?: string } | null
     }
     updateWord: {
         input: WordRating & {
