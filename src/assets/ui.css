@@ -678,25 +678,95 @@ blockquote {
     white-space: nowrap;
 }
 
-.form-choice {
+.form-choice,
+.form-pair,
+.form-editor {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    font-size: 13px;
-    color: var(--muted);
+    min-width: 0;
+    gap: 4px;
 }
-.form-choice input {
-    max-width: 110px;
-    background: transparent;
-    color: var(--ink);
-    font: inherit;
-    border: 0;
-    border-bottom: 1px solid var(--line);
+.form-choice {
+    --form-ink: light-dark(#655193, #c8b9ed);
+    --form-tint: light-dark(#f1edfa, #382f48);
+    min-height: 26px;
+    font-size: 12px;
+    color: light-dark(#706e86, #b6b9cb);
+    white-space: nowrap;
 }
 .form-choice button {
-    font-size: 12px;
-    padding: 4px 7px;
+    flex: none;
+    gap: 4px;
+    min-width: 25px;
+    height: 24px;
+    padding: 0 3px;
+    border: 0;
+    border-radius: 6px;
+    color: inherit;
+    background: transparent;
+}
+.form-choice button:hover,
+.form-choice .form-confirm {
+    color: var(--form-ink);
+    background: var(--form-tint);
+}
+.form-choice button:focus-visible {
+    outline: 2px solid var(--form-ink);
+    outline-offset: -2px;
+}
+.form-choice button span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.form-choice svg {
+    flex: none;
+}
+.form-pair,
+.form-editor {
+    flex: 1;
+}
+.form-pair {
+    padding: 2px;
+    gap: 1px;
+    border-radius: 7px;
+    background: light-dark(#f6f6fa, #303239);
+}
+.form-pair button {
+    flex: 1;
+    min-width: 0;
+    height: 22px;
+    font-size: 13px;
+    font-weight: 600;
+}
+.form-pair button[aria-pressed='true'] {
+    background: var(--surface);
+    color: var(--form-ink);
+    font-weight: 800;
+    box-shadow: 0 1px 3px light-dark(#33225721, #0005);
+}
+.form-choice .form-word {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--form-ink);
+    gap: 6px;
+}
+.form-choice .form-switch {
+    margin-inline-start: auto;
+}
+.form-choice .form-editor input {
+    flex: 1;
+    min-width: 0;
+    height: 24px;
+    padding: 0 7px;
+    font-size: 14px;
+    font-weight: 600;
+    border-radius: 5px;
+    background: var(--surface);
+    border-color: var(--form-ink);
+    outline: 1px solid var(--form-ink);
+    outline-offset: -1px;
 }
 .word-card-content {
     min-height: 0;

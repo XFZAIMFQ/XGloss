@@ -3,7 +3,7 @@ import { t } from '../i18n'
 import { appearance, readingLanguage } from '../platform/appearance'
 import { readingWords } from '../features/reading/word-forms'
 import { collectForm, wordKey } from '../domain/lemmatization'
-import { inject, computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { inject, computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import {
     defaultTranslationSettings,
     errorMessage,
@@ -28,7 +28,7 @@ import { ratingLabel } from '../domain/vocabulary'
 import ShadcnSelect, { type SelectOption } from './ShadcnSelect.vue'
 import WordRatingControls from './WordRatingControls.vue'
 import SpotlightButton from './SpotlightButton.vue'
-import { ChevronDown, Sparkles, Volume2, X } from '@lucide/vue'
+import { Check, ChevronDown, Pencil, Sparkles, Undo2, Volume2, X } from '@lucide/vue'
 
 const props = withDefaults(
     defineProps<{
@@ -81,7 +81,54 @@ const suggested = computed(() => {
         translation.value?.kind === 'meanings' ? translation.value.form : undefined,
     )
 })
-const target = computed(() => custom.value?.trim() || suggested.value)
+const target = computed(() =>
+    suggested.value === props.text ? props.text : (custom.value ?? suggested.value),
+)
+const paired = computed(
+    () =>
+        appearance.value.formDisplay === 'paired' &&
+        (target.value === props.text || target.value === suggested.value),
+)
+const draft = ref<string>()
+const formInput = ref<HTMLInputElement>()
+const editButton = ref<HTMLButtonElement>()
+
+async function editForm() {
+    draft.value = target.value
+    await nextTick()
+    formInput.value?.focus()
+    formInput.value?.select()
+}
+
+async function finishEdit(commit: boolean, restoreFocus = true) {
+    if (draft.value === undefined) return
+    if (commit) custom.value = draft.value.trim() || undefined
+    draft.value = undefined
+    if (restoreFocus) {
+        await nextTick()
+        editButton.value?.focus({ preventScroll: true })
+    }
+}
+
+function confirmEdit(event: KeyboardEvent) {
+    if (event.isComposing) return
+    event.preventDefault()
+    event.stopPropagation()
+    void finishEdit(true)
+}
+
+function leaveEditor(event: FocusEvent) {
+    if (
+        event.relatedTarget instanceof Node &&
+        (event.currentTarget as HTMLElement).contains(event.relatedTarget)
+    )
+        return
+    void finishEdit(true, false)
+}
+
+watch(suggested, (word) => {
+    if (word === props.text) draft.value = undefined
+})
 const targetRating = computed(
     () => index?.value.get(wordKey(target.value)) ?? (!index ? props.rating : undefined),
 )
@@ -183,6 +230,7 @@ watch(
         cancel()
         clearFeedback()
         custom.value = undefined
+        draft.value = undefined
         const current = ++generation
         translation.value = undefined
         status.value = ''
@@ -365,8 +413,15 @@ function onOutsideLangPointerDown(event: PointerEvent) {
     if (!langPopoverOpen.value || !langCapsuleWrap.value) return
     if (!event.composedPath().includes(langCapsuleWrap.value)) langPopoverOpen.value = false
 }
-function onLangEscape(event: KeyboardEvent) {
-    if (!langPopoverOpen.value || event.key !== 'Escape') return
+function onCardEscape(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || event.isComposing) return
+    if (draft.value !== undefined) {
+        event.preventDefault()
+        event.stopPropagation()
+        void finishEdit(false)
+        return
+    }
+    if (!langPopoverOpen.value) return
     event.preventDefault()
     event.stopPropagation()
     if (langCapsuleWrap.value?.querySelector('[role="listbox"]')) return
@@ -378,7 +433,7 @@ onMounted(() => {
         if (change === 'translationLanguages') void loadTranslationLanguages()
     })
     document.addEventListener('pointerdown', onOutsideLangPointerDown, { capture: true })
-    document.addEventListener('keydown', onLangEscape, { capture: true })
+    document.addEventListener('keydown', onCardEscape, { capture: true })
 })
 onBeforeUnmount(() => {
     generation++
@@ -386,7 +441,7 @@ onBeforeUnmount(() => {
     cancel()
     unsubscribeReading?.()
     document.removeEventListener('pointerdown', onOutsideLangPointerDown, { capture: true })
-    document.removeEventListener('keydown', onLangEscape, { capture: true })
+    document.removeEventListener('keydown', onCardEscape, { capture: true })
 })
 </script>
 
@@ -424,19 +479,84 @@ onBeforeUnmount(() => {
             </div>
         </header>
         <div class="word-card-content" aria-live="polite">
-            <div v-if="canSave && suggested !== text" class="form-choice">
-                <label>
-                    {{ t('saveAs') }}
+            <div
+                v-if="canSave && suggested !== text"
+                class="form-choice"
+                role="group"
+                :aria-label="t('saveAs')"
+            >
+                <span>{{ t('saveAs') }}</span>
+                <div v-if="draft !== undefined" class="form-editor" @focusout="leaveEditor">
                     <input
-                        :value="custom ?? suggested"
+                        ref="formInput"
+                        v-model="draft"
+                        :aria-label="t('editForm')"
                         maxlength="200"
+                        autocomplete="off"
+                        spellcheck="false"
                         :disabled="saving"
-                        @change="custom = ($event.target as HTMLInputElement).value.trim() || undefined"
+                        @keydown.enter="confirmEdit"
                     />
-                </label>
-                <button type="button" :disabled="saving" @click="custom = target === text ? undefined : text">
-                    {{ t(target === text ? 'useForm' : 'useOriginal') }}
-                </button>
+                    <button
+                        type="button"
+                        class="form-confirm"
+                        :aria-label="t('confirmForm')"
+                        @click="finishEdit(true)"
+                    >
+                        <Check :size="15" />
+                    </button>
+                    <button type="button" :aria-label="t('common.cancel')" @click="finishEdit(false)">
+                        <X :size="15" />
+                    </button>
+                </div>
+                <template v-else-if="paired">
+                    <div class="form-pair">
+                        <button
+                            v-for="word in [suggested, text]"
+                            :key="word"
+                            type="button"
+                            :title="word"
+                            :aria-pressed="target === word"
+                            :disabled="saving"
+                            @click="custom = word === text ? text : undefined"
+                        >
+                            <Check v-if="target === word" :size="12" />
+                            <span>{{ word }}</span>
+                        </button>
+                    </div>
+                    <button
+                        ref="editButton"
+                        type="button"
+                        :title="t('editForm')"
+                        :aria-label="t('editForm')"
+                        :disabled="saving"
+                        @click="editForm"
+                    >
+                        <Pencil :size="13" />
+                    </button>
+                </template>
+                <template v-else>
+                    <button
+                        ref="editButton"
+                        type="button"
+                        class="form-word"
+                        :title="t('editForm')"
+                        :disabled="saving"
+                        @click="editForm"
+                    >
+                        <span :title="target">{{ target }}</span>
+                        <Pencil :size="12" />
+                    </button>
+                    <button
+                        type="button"
+                        class="form-switch"
+                        :disabled="saving"
+                        @click="custom = target === text ? undefined : text"
+                    >
+                        <Undo2 :size="13" />
+                        {{ t(target === text ? 'useForm' : 'useOriginal') }}
+                    </button>
+                </template>
             </div>
             <p v-if="lookingUp" class="definition muted" role="status">
                 {{ passage ? t('card.translating') : t('card.lookingUp') }}

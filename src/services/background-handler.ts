@@ -416,7 +416,7 @@ async function execute(
             return Boolean(settings.baseUrl.trim() && settings.model.trim())
         }
         case 'openTranslationSettings':
-            await browser.runtime.openOptionsPage()
+            await browser.tabs.create({ url: browser.runtime.getURL('/options.html') + '#providers' })
             return null
         case 'cancelTranslation':
         case 'translate': {

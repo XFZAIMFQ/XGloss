@@ -3,7 +3,7 @@
     "description": "Local-first vocabulary learning for the web",
     "license": "MIT",
     "private": true,
-    "version": "1.2.0",
+    "version": "1.2.1",
     "type": "module",
     "engines": {
         "node": ">=24"

@@ -113,13 +113,13 @@ const wordbookTypeOptions: readonly SelectOption[] = [
 ]
 const providers = computed(() => state.value.providers)
 
-type SettingsSection = 'providers' | 'wordbooks' | 'sync' | 'general' | 'data'
-const validSections: readonly SettingsSection[] = ['providers', 'wordbooks', 'sync', 'general', 'data']
-const activeSection = ref<SettingsSection>('providers')
+const validSections = ['general', 'providers', 'wordbooks', 'sync', 'data'] as const
+type SettingsSection = (typeof validSections)[number]
+const activeSection = ref<SettingsSection>(validSections[0])
 
 function syncSectionFromHash() {
     const hash = location.hash.replace(/^#/, '') as SettingsSection
-    activeSection.value = validSections.includes(hash) ? hash : 'providers'
+    activeSection.value = validSections.includes(hash) ? hash : validSections[0]
 }
 
 function selectSection(section: SettingsSection) {
@@ -585,6 +585,18 @@ function formatSyncTime(timestamp: number): string {
                 <button
                     type="button"
                     class="settings-subnav-item"
+                    :class="{ active: activeSection === 'general' }"
+                    :aria-current="activeSection === 'general' ? 'page' : undefined"
+                    @click="selectSection('general')"
+                >
+                    <span class="settings-subnav-label">
+                        <Check :size="15" />
+                        {{ t('settings.navGeneral') }}
+                    </span>
+                </button>
+                <button
+                    type="button"
+                    class="settings-subnav-item"
                     :class="{ active: activeSection === 'providers' }"
                     :aria-current="activeSection === 'providers' ? 'page' : undefined"
                     @click="selectSection('providers')"
@@ -620,18 +632,6 @@ function formatSyncTime(timestamp: number): string {
                         {{ t('settings.navSync') }}
                     </span>
                     <span v-if="googleSync.connected" class="subnav-dot" />
-                </button>
-                <button
-                    type="button"
-                    class="settings-subnav-item"
-                    :class="{ active: activeSection === 'general' }"
-                    :aria-current="activeSection === 'general' ? 'page' : undefined"
-                    @click="selectSection('general')"
-                >
-                    <span class="settings-subnav-label">
-                        <Check :size="15" />
-                        {{ t('settings.navGeneral') }}
-                    </span>
                 </button>
                 <button
                     class="settings-subnav-item"
@@ -903,71 +903,72 @@ function formatSyncTime(timestamp: number): string {
 
                 <BackupPanel v-else-if="activeSection === 'data'" />
                 <section v-else class="settings-pane-section">
-                    <PreferencesPanel />
-                    <div class="settings-pane-header">
-                        <div>
-                            <h2>{{ t('settings.cardDisplay') }}</h2>
-                            <p class="muted small">{{ t('settings.cardDisplayDesc') }}</p>
-                        </div>
-                    </div>
-
-                    <div class="settings-split-list">
-                        <div class="settings-split-row">
-                            <div class="settings-split-meta">
-                                <h3>{{ t('settings.targetLanguage') }}</h3>
-                                <p class="muted small">{{ t('settings.targetLanguageHelp') }}</p>
-                            </div>
-                            <form
-                                class="copy-row settings-split-control"
-                                @submit.prevent="saveDefaultTargetLanguage"
-                            >
-                                <input
-                                    v-model="targetLanguage"
-                                    :aria-label="t('settings.targetLanguage')"
-                                    required
-                                    maxlength="100"
-                                />
-                                <button type="submit" :disabled="savingTarget">
-                                    {{ t('settings.saveTargetLanguage') }}
-                                </button>
-                            </form>
-                        </div>
-
-                        <div class="settings-split-row">
-                            <div class="settings-split-meta">
-                                <h3>{{ t('settings.defaultMode') }}</h3>
-                                <p class="muted small">{{ t('settings.defaultModeHelp') }}</p>
-                            </div>
-                            <div class="settings-split-control compact">
-                                <ShadcnSelect
-                                    :model-value="definitionMode"
-                                    :options="definitionModeOptions"
-                                    :disabled="savingMode"
-                                    :aria-label="t('settings.defaultMode')"
-                                    @update:model-value="updateDefinitionMode"
-                                />
+                    <PreferencesPanel>
+                        <div class="settings-pane-header">
+                            <div>
+                                <h2>{{ t('settings.cardDisplay') }}</h2>
+                                <p class="muted small">{{ t('settings.cardDisplayDesc') }}</p>
                             </div>
                         </div>
 
-                        <div class="settings-split-row">
-                            <div class="settings-split-meta">
-                                <h3>{{ t('settings.webScope') }}</h3>
-                                <p class="muted small">{{ t('settings.webScopeHelp') }}</p>
+                        <div class="settings-split-list">
+                            <div class="settings-split-row">
+                                <div class="settings-split-meta">
+                                    <h3>{{ t('settings.targetLanguage') }}</h3>
+                                    <p class="muted small">{{ t('settings.targetLanguageHelp') }}</p>
+                                </div>
+                                <form
+                                    class="copy-row settings-split-control"
+                                    @submit.prevent="saveDefaultTargetLanguage"
+                                >
+                                    <input
+                                        v-model="targetLanguage"
+                                        :aria-label="t('settings.targetLanguage')"
+                                        required
+                                        maxlength="100"
+                                    />
+                                    <button type="submit" :disabled="savingTarget">
+                                        {{ t('settings.saveTargetLanguage') }}
+                                    </button>
+                                </form>
                             </div>
-                            <div class="settings-split-control compact">
-                                <ShadcnSelect
-                                    :model-value="webAnalysisScope"
-                                    :options="webScopeOptions"
-                                    :disabled="savingScope"
-                                    :aria-label="t('settings.webScope')"
-                                    @update:model-value="updateWebAnalysisScope"
-                                />
+
+                            <div class="settings-split-row">
+                                <div class="settings-split-meta">
+                                    <h3>{{ t('settings.defaultMode') }}</h3>
+                                    <p class="muted small">{{ t('settings.defaultModeHelp') }}</p>
+                                </div>
+                                <div class="settings-split-control compact">
+                                    <ShadcnSelect
+                                        :model-value="definitionMode"
+                                        :options="definitionModeOptions"
+                                        :disabled="savingMode"
+                                        :aria-label="t('settings.defaultMode')"
+                                        @update:model-value="updateDefinitionMode"
+                                    />
+                                </div>
+                            </div>
+
+                            <div class="settings-split-row">
+                                <div class="settings-split-meta">
+                                    <h3>{{ t('settings.webScope') }}</h3>
+                                    <p class="muted small">{{ t('settings.webScopeHelp') }}</p>
+                                </div>
+                                <div class="settings-split-control compact">
+                                    <ShadcnSelect
+                                        :model-value="webAnalysisScope"
+                                        :options="webScopeOptions"
+                                        :disabled="savingScope"
+                                        :aria-label="t('settings.webScope')"
+                                        @update:model-value="updateWebAnalysisScope"
+                                    />
+                                </div>
                             </div>
                         </div>
-                    </div>
 
-                    <p v-if="modeStatus" class="success" role="status">{{ modeStatus }}</p>
-                    <p v-if="error" role="alert" class="error">{{ error }}</p>
+                        <p v-if="modeStatus" class="success" role="status">{{ modeStatus }}</p>
+                        <p v-if="error" role="alert" class="error">{{ error }}</p>
+                    </PreferencesPanel>
                 </section>
             </div>
         </div>

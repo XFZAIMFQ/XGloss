@@ -81,6 +81,13 @@ describe('workspace backups', () => {
     })
 })
 describe('language and appearance', () => {
+    it('defaults older backups to paired word forms and preserves the compact preference', async () => {
+        expect(sample.settings.preferences.formDisplay).toBe('paired')
+        const data = structuredClone(sample)
+        data.settings.preferences.formDisplay = 'inline'
+        expect((await unpack(await pack(data, ''), '')).settings.preferences.formDisplay).toBe('inline')
+        expect(preferencesSchema.safeParse({ formDisplay: 'unknown' }).success).toBe(false)
+    })
     it('uses the browser language and preserves the original PDF default', () => {
         expect(preferencesSchema.parse({})).toMatchObject({
             theme: 'auto',

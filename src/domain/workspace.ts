@@ -14,6 +14,7 @@ import {
 import { validKey, formSchema, menuSchema } from './lemmatization'
 
 export const preferencesSchema = z.object({
+    formDisplay: z.enum(['paired', 'inline']).default('paired'),
     forms: formSchema.prefault({}),
     menu: menuSchema.prefault({}),
     language: z.enum(['auto', 'zh-CN', 'zh-TW', 'en']).default('auto'),

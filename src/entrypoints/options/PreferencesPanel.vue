@@ -93,7 +93,45 @@ async function change(patch?: Partial<Preferences>) {
             </div>
         </div>
     </div>
-    <div class="settings-pane-header pdf-settings">
+    <slot />
+    <template v-for="section in sections" :key="section">
+        <div class="settings-pane-header preference-heading">
+            <h2>{{ t(section) }}</h2>
+        </div>
+        <div class="settings-split-list">
+            <div v-if="section === 'forms'" class="settings-split-row">
+                <span>{{ t('formDisplay') }}</span>
+                <div class="modes" role="group" :aria-label="t('formDisplay')">
+                    <button
+                        v-for="style in ['paired', 'inline'] as const"
+                        :key="style"
+                        type="button"
+                        :aria-pressed="appearance.formDisplay === style"
+                        :disabled="saving"
+                        @click="change({ formDisplay: style })"
+                    >
+                        {{ t(style === 'paired' ? 'pairedForms' : 'inlineForm') }}
+                    </button>
+                </div>
+            </div>
+            <label v-for="(value, field) in appearance[section]" :key="field" class="settings-split-row">
+                {{ t(field === 'enabled' ? (section === 'forms' ? 'enableForms' : 'enableMenu') : field) }}
+                <input
+                    type="checkbox"
+                    :checked="value"
+                    :disabled="
+                        saving ||
+                        (section === 'menu' && field !== 'enabled' && !appearance.menu.enabled) ||
+                        (section === 'forms' &&
+                            !['enabled', 'smartCase', 'ai'].includes(field) &&
+                            !appearance.forms.enabled)
+                    "
+                    @change="changeFlag(section, field, value)"
+                />
+            </label>
+        </div>
+    </template>
+    <div class="settings-pane-header preference-heading">
         <h2>{{ t('pref.pdf') }}</h2>
     </div>
     <div class="settings-split-list">
@@ -143,32 +181,10 @@ async function change(patch?: Partial<Preferences>) {
             <button :disabled="saving" @click="change()">{{ t('recent.clear') }}</button>
         </div>
     </div>
-    <template v-for="section in sections" :key="section">
-        <div class="settings-pane-header pdf-settings">
-            <h2>{{ t(section) }}</h2>
-        </div>
-        <div class="settings-split-list">
-            <label v-for="(value, field) in appearance[section]" :key="field" class="settings-split-row">
-                {{ t(field === 'enabled' ? (section === 'forms' ? 'enableForms' : 'enableMenu') : field) }}
-                <input
-                    type="checkbox"
-                    :checked="value"
-                    :disabled="
-                        saving ||
-                        (section === 'menu' && field !== 'enabled' && !appearance.menu.enabled) ||
-                        (section === 'forms' &&
-                            !['enabled', 'smartCase', 'ai'].includes(field) &&
-                            !appearance.forms.enabled)
-                    "
-                    @change="changeFlag(section, field, value)"
-                />
-            </label>
-        </div>
-    </template>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 </template>
 <style scoped>
-.pdf-settings {
+.preference-heading {
     margin-top: 30px;
 }
 .settings-split-list {
